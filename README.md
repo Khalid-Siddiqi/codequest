@@ -4,6 +4,13 @@
 <h1 align="center">CodeQuest</h1>
 <p align="center"><b>Programming assessments for university labs</b><br><code>Think. Code. Discover.</code></p>
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=ZstZ1nk7B6Y">
+    <img src="https://img.youtube.com/vi/ZstZ1nk7B6Y/maxresdefault.jpg" width="640" alt="Watch: How to take your programming exam on CodeQuest (2-minute student guide)">
+  </a>
+  <br><sub>▶ <a href="https://www.youtube.com/watch?v=ZstZ1nk7B6Y">Watch the 2-minute student guide on YouTube</a></sub>
+</p>
+
 ---
 
 **CodeQuest** is a programming examination and student monitoring platform.
