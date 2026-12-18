@@ -1,0 +1,49 @@
+# Supabase CLI configuration (used by `supabase link`, `supabase db push`,
+# `supabase functions deploy`). Only the settings this project relies on are listed.
+project_id = "exam-platform"
+
+# ---- Local development stack (`npx supabase start`) ----
+# Ports are moved from the defaults (5432x) to 5532x because Windows/Hyper-V
+# often reserves the 5429x–5449x range.
+[api]
+port = 55321
+
+[db]
+port = 55322
+shadow_port = 55320
+
+[db.pooler]
+port = 55329
+
+[studio]
+port = 55323
+
+[local_smtp]
+enabled = false
+port = 55324
+
+[analytics]
+enabled = false
+port = 55327
+
+[auth]
+# Accounts are created by the admin only (Students page / admin-students function).
+enable_signup = false
+
+[auth.email]
+# Email/password login must stay ENABLED (students log in through it with their Student ID).
+# Self sign-up is blocked by [auth] enable_signup = false above.
+enabled = true
+enable_confirmations = false
+
+# The functions verify the caller's access token themselves (auth.getUser) and
+# check the role in the database, so gateway JWT verification is not required.
+# This also keeps them working with Supabase's newer asymmetric JWT signing keys.
+[functions.compile]
+verify_jwt = false
+
+[functions.evaluate]
+verify_jwt = false
+
+[functions.admin-students]
+verify_jwt = false

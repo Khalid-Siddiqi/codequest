@@ -1,0 +1,15 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+supabase/.env
+supabase/.temp
+supabase/.branches
+*.log
+.DS_Store
+.netlify
+piston/data
+
+# Student data, passwords and quiz files: never commit
+AIQuiz/

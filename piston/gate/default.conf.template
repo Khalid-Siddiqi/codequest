@@ -1,0 +1,24 @@
+# nginx gate in front of Piston. ${GATE_TOKEN} is filled in from the environment
+# when the container starts; nginx's own $variables are left alone.
+server {
+    listen 8080;
+    client_max_body_size 512k;   # student code is limited to 100,000 characters
+
+    # Requests without the right X-Exam-Token header are refused.
+    # (If GATE_TOKEN is empty, every request is refused.)
+    set $token_ok 0;
+    if ($http_x_exam_token = "${GATE_TOKEN}") { set $token_ok 1; }
+    if ($http_x_exam_token = "") { set $token_ok 0; }
+
+    location = /api/v2/execute {
+        if ($token_ok = 0) { return 403; }
+        proxy_pass http://piston:2000;
+        proxy_read_timeout 60s;
+    }
+    location = /api/v2/runtimes {
+        if ($token_ok = 0) { return 403; }
+        proxy_pass http://piston:2000;
+    }
+    # Everything else (package install/remove, ...) is never exposed.
+    location / { return 404; }
+}

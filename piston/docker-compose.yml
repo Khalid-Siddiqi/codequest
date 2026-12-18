@@ -1,0 +1,58 @@
+# Piston code-execution server for the examination platform (see piston/README.md).
+#
+# On a Windows/Linux PC without a domain: run start-exam-runner.ps1, which starts
+# piston + gate + tunnel (profile "exam") and connects the website to it.
+# On a server with Cloudflare Access: `docker compose up -d` starts only piston.
+services:
+  piston:
+    image: ghcr.io/engineer-man/piston
+    container_name: piston_api
+    restart: unless-stopped
+    privileged: true # required by Piston's sandbox
+    ports:
+      # Only reachable from this machine; expose it to Supabase through the
+      # Cloudflare Tunnel (see README), never directly to the internet.
+      - "127.0.0.1:2000:2000"
+    volumes:
+      # Installed compilers live in a Docker volume (fast; survives restarts and upgrades).
+      - piston_packages:/piston/packages
+    tmpfs:
+      - /piston/jobs:exec,uid=1000,gid=1000,mode=711
+      - /tmp:exec
+    environment:
+      - PISTON_RUN_TIMEOUT=15000         # max ms per run; Python with pandas/scikit-learn needs ~5 s (keep >= PISTON_MAX_RUN_TIMEOUT_MS secret)
+      - PISTON_RUN_CPU_TIME=15000        # max CPU ms per run
+      - PISTON_COMPILE_TIMEOUT=10000     # max ms per compile
+      - PISTON_OUTPUT_MAX_SIZE=65536     # characters of stdout/stderr kept (default 1024 is too small)
+      - PISTON_MAX_PROCESS_COUNT=64      # stops fork bombs
+      - PISTON_MAX_CONCURRENT_JOBS=8     # parallel runs (others wait in a queue); keeps the PC responsive
+      - PISTON_DISABLE_NETWORKING=true   # student programs get no network
+
+  # Password gate: only requests carrying the secret X-Exam-Token header reach
+  # Piston, and only the run endpoints (package install/remove is not reachable).
+  gate:
+    image: nginx:1.27-alpine
+    container_name: piston_gate
+    restart: unless-stopped
+    profiles: ["exam"]
+    depends_on: [piston]
+    environment:
+      - GATE_TOKEN=${GATE_TOKEN:-}   # from piston/.env (created by start-exam-runner.ps1)
+    volumes:
+      - ./gate:/etc/nginx/templates:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  # Free Cloudflare quick tunnel: gives the gate a public https://*.trycloudflare.com
+  # address (no account or domain needed). The address changes when it restarts;
+  # start-exam-runner.ps1 reads it and updates the Supabase secret.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: piston_tunnel
+    restart: unless-stopped
+    profiles: ["exam"]
+    depends_on: [gate]
+    command: tunnel --no-autoupdate --url http://gate:8080
+
+volumes:
+  piston_packages:
