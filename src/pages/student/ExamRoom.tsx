@@ -8,6 +8,7 @@ import { enterFullscreen, fullscreenSupported, useExamMonitor } from '../../hook
 import CodeEditor, { type EditorInstance } from '../../components/CodeEditor';
 import OutputPanel from '../../components/OutputPanel';
 import { Alert, Button, Loading, Modal, Spinner } from '../../components/ui';
+import { Emblem, Logo } from '../../components/Logo';
 
 type Phase = 'loading' | 'intro' | 'resume' | 'running' | 'submitted' | 'error';
 type Conn = 'online' | 'saving' | 'offline';
@@ -349,6 +350,24 @@ export default function ExamRoom() {
         e.returnValue = '';
       }
     };
+    // Search is allowed, but only inside the code editor: the browser's own find
+    // bar takes focus away from the page, which would count as leaving it (and lock).
+    // Ctrl/Cmd+F, Ctrl/Cmd+G and F3 always open the editor's search box instead;
+    // Ctrl/Cmd+H opens its find-and-replace (in the browser it would open History).
+    const onFindKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      const find = (mod && !e.altKey && (k === 'f' || k === 'g')) || e.key === 'F3';
+      const replace = mod && !e.altKey && k === 'h';
+      if (!find && !replace) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const ed = editorRef.current;
+      if (!ed) return;
+      ed.focus();
+      void ed.getAction(replace && !lockedRef.current ? 'editor.action.startFindReplaceAction' : 'actions.find')?.run();
+    };
+    window.addEventListener('keydown', onFindKey, true);
     window.addEventListener('keydown', markActive);
     window.addEventListener('mousedown', markActive);
     window.addEventListener('offline', onOffline);
@@ -360,6 +379,7 @@ export default function ExamRoom() {
       clearInterval(hb);
       clearInterval(tick);
       window.clearTimeout(typingSaveRef.current);
+      window.removeEventListener('keydown', onFindKey, true);
       window.removeEventListener('keydown', markActive);
       window.removeEventListener('mousedown', markActive);
       window.removeEventListener('offline', onOffline);
@@ -536,7 +556,7 @@ export default function ExamRoom() {
         </div>
 
         {waitingRoom && admitted !== true && (
-          <div className="mt-4 flex items-center gap-3 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          <div className="mt-4 flex items-center gap-3 rounded-md border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
             <Spinner />
             <div>
               <div className="font-semibold">Waiting for the invigilator to admit you…</div>
@@ -597,6 +617,7 @@ export default function ExamRoom() {
     <div className="flex h-screen flex-col bg-slate-900 text-slate-100">
       {/* Top navigation */}
       <header className="flex h-12 shrink-0 items-center gap-4 border-b border-slate-700 bg-navy-950 px-4 text-sm">
+        <Emblem className="h-5 w-auto shrink-0" />
         <div className="min-w-0 flex-1 truncate font-semibold">{exam?.title}</div>
         <div className="font-mono text-slate-300">{profile?.student_no}</div>
         <div
@@ -669,9 +690,9 @@ export default function ExamRoom() {
               </div>
               <p className="prose-question mt-3">{q.description}</p>
               {q.instructions && (
-                <div className="mt-4 rounded-md border border-blue-200 bg-blue-50 p-3">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-blue-800">Instructions</div>
-                  <p className="prose-question mt-1 text-blue-950">{q.instructions}</p>
+                <div className="mt-4 rounded-md border border-brand-200 bg-brand-50 p-3">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-brand-800">Instructions</div>
+                  <p className="prose-question mt-1 text-brand-950">{q.instructions}</p>
                 </div>
               )}
               {(q.sample_input || q.sample_output) && (
@@ -923,8 +944,11 @@ function LifelineNote({ left, limit }: { left: number; limit: number }) {
 
 function CenteredCard({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="flex min-h-full items-center justify-center bg-slate-100 p-6">
-      <div className={cx('w-full rounded-lg border border-slate-200 bg-white p-6 shadow-sm', wide ? 'max-w-2xl' : 'max-w-md')}>{children}</div>
+    <div className="flex min-h-full flex-col items-center justify-center bg-slate-100 p-6">
+      <div className={cx('w-full', wide ? 'max-w-2xl' : 'max-w-md')}>
+        <Logo tone="light" size="sm" className="mb-3" />
+        <div className="rounded-lg border border-t-4 border-slate-200 border-t-brand-600 bg-white p-6 shadow-sm">{children}</div>
+      </div>
     </div>
   );
 }

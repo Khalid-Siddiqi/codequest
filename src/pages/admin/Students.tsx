@@ -447,7 +447,7 @@ function IssuedPasswords({ list, onClear }: { list: Issued[]; onClear: () => voi
         list
           .map(
             (x) =>
-              `<div class="slip"><div class="url">Sign in at ${esc(location.origin)}</div>` +
+              `<div class="slip"><div class="url"><b style="font-family:inherit;font-size:12px">CodeQuest</b> · Sign in at ${esc(location.origin)}</div>` +
               `<div>${esc(x.full_name)}</div><div>Student ID: <b>${esc(x.student_no)}</b></div><div>Password: <b>${esc(x.password)}</b></div></div>`,
           )
           .join(''),

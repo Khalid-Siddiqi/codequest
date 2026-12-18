@@ -1,23 +1,37 @@
 @import "tailwindcss";
 
 @theme {
-  --color-navy-50: #eef2f9;
-  --color-navy-100: #d9e1f0;
-  --color-navy-200: #b4c3e0;
-  --color-navy-300: #8299c7;
-  --color-navy-400: #5671aa;
-  --color-navy-500: #3a5590;
-  --color-navy-600: #2c4477;
-  --color-navy-700: #223661;
-  --color-navy-800: #182847;
-  --color-navy-900: #111d35;
-  --color-navy-950: #0a1222;
+  /* CodeQuest identity: navy #10172b, cyan #42d9e8, teal #007783 */
+  --color-navy-50: #f1f5f8;
+  --color-navy-100: #dde5ee;
+  --color-navy-200: #bac8d9;
+  --color-navy-300: #8b9db6;
+  --color-navy-400: #5f7190;
+  --color-navy-500: #415272;
+  --color-navy-600: #2e3c58;
+  --color-navy-700: #212d45;
+  --color-navy-800: #172036;
+  --color-navy-900: #10172b;
+  --color-navy-950: #0a0f1e;
+  --color-brand-50: #ebfafb;
+  --color-brand-100: #cdf2f5;
+  --color-brand-200: #9ee8ee;
+  --color-brand-300: #42d9e8;
+  --color-brand-400: #1cbfd0;
+  --color-brand-500: #0699a8;
+  --color-brand-600: #007783;
+  --color-brand-700: #04606a;
+  --color-brand-800: #0a4d55;
+  --color-brand-900: #0d4048;
+  --color-brand-950: #032a30;
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-brand: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
 }
 
 html, body, #root { height: 100%; }
 body { @apply bg-slate-100 text-slate-900 antialiased; }
+::selection { background: rgb(66 217 232 / 0.35); }
 
 /* Visual warning pulse for live monitoring rows */
 @keyframes flash-warning {

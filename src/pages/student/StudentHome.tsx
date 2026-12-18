@@ -5,6 +5,7 @@ import { errorMessage, supabase } from '../../lib/supabase';
 import type { Exam } from '../../lib/types';
 import { LANGUAGE_LABEL, fmtDateTime, fmtMarks, serverNow, syncServerClock } from '../../lib/utils';
 import { Alert, Badge, Button, Card, Empty, Loading } from '../../components/ui';
+import { Logo } from '../../components/Logo';
 
 type Row = Exam & { exam_questions: { marks: number }[] };
 interface AttemptLite {
@@ -46,17 +47,18 @@ export default function StudentHome() {
 
   return (
     <div className="min-h-full bg-slate-100">
-      <header className="bg-navy-900 text-white">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-6 py-4">
-          <div>
-            <div className="text-sm text-navy-200">Programming Examination</div>
-            <div className="font-semibold">
-              {profile?.full_name} <span className="font-mono text-navy-200">({profile?.student_no})</span>
+      <header className="border-b-2 border-brand-600 bg-navy-900 text-white">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-6 py-4">
+          <Logo caption="Programming assessments" />
+          <div className="flex items-center gap-4">
+            <div className="text-right">
+              <div className="font-semibold">{profile?.full_name}</div>
+              <div className="font-mono text-xs text-brand-300">{profile?.student_no}</div>
             </div>
+            <Button variant="dark" onClick={signOut}>
+              Sign out
+            </Button>
           </div>
-          <Button variant="dark" onClick={signOut}>
-            Sign out
-          </Button>
         </div>
       </header>
       <main className="mx-auto max-w-4xl px-6 py-8">

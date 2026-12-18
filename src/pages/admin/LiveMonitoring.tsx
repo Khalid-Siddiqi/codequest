@@ -30,7 +30,7 @@ const STATUS_COLOR: Record<LiveStatus, 'gray' | 'green' | 'amber' | 'red' | 'nav
 };
 
 const ATTEMPT_COLS =
-  'id, exam_id, student_id, status, started_at, ends_at, submitted_at, warning_count, is_fullscreen, is_visible, is_focused, last_heartbeat_at, last_activity_at, locked_at';
+  'id, exam_id, student_id, status, started_at, ends_at, submitted_at, warning_count, is_fullscreen, is_visible, is_focused, last_heartbeat_at, last_activity_at, locked_at, move_allowed';
 
 function beep(times = 1) {
   for (let i = 1; i < times; i++) setTimeout(() => beep(), i * 260);
@@ -165,7 +165,7 @@ export default function LiveMonitoring() {
   const seenWaiting = useRef<Set<string>>(new Set());
   const loadAdmission = useCallback(async () => {
     if (!examId) return;
-    const { data } = await supabase.from('exam_students').select('student_id, waiting_since, admitted_at').eq('exam_id', examId);
+    const { data } = await supabase.from('exam_students').select('student_id, waiting_since, admitted_at, move_requested_at').eq('exam_id', examId);
     if (data) setAdmission(Object.fromEntries(data.map((r) => [r.student_id, { waiting_since: r.waiting_since, admitted_at: r.admitted_at, move_requested_at: (r as { move_requested_at?: string | null }).move_requested_at ?? null }])));
   }, [examId]);
   useEffect(() => {
@@ -352,8 +352,8 @@ export default function LiveMonitoring() {
         </div>
       )}
       {waitingRows.length > 0 && (
-        <div className="mb-4 rounded-lg border-2 border-blue-500 bg-blue-50 p-3">
-          <div className="mb-2 flex items-center gap-3 text-sm font-semibold text-blue-900">
+        <div className="mb-4 rounded-lg border-2 border-brand-500 bg-brand-50 p-3">
+          <div className="mb-2 flex items-center gap-3 text-sm font-semibold text-brand-900">
             🚪 {waitingRows.length} student{waitingRows.length > 1 ? 's are' : ' is'} waiting to start
             <Button size="sm" loading={admitting === 'all'} onClick={() => admit(null)}>
               Admit all
@@ -361,7 +361,7 @@ export default function LiveMonitoring() {
           </div>
           <div className="flex flex-wrap gap-2">
             {waitingRows.map((s) => (
-              <span key={s.id} className="flex items-center gap-2 rounded-md border border-blue-200 bg-white py-1 pl-3 pr-1 text-sm">
+              <span key={s.id} className="flex items-center gap-2 rounded-md border border-brand-200 bg-white py-1 pl-3 pr-1 text-sm">
                 <span className="font-mono font-medium">{s.student_no}</span>
                 <span className="text-slate-600">{s.full_name}</span>
                 <Button size="sm" variant="secondary" loading={admitting === s.id} onClick={() => admit([s.id])}>

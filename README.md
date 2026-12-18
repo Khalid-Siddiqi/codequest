@@ -1,4 +1,12 @@
-# Programming Examination & Student Monitoring Platform
+<p align="center">
+  <img src="docs/brand/codequest-emblem.svg" width="88" alt="CodeQuest emblem">
+</p>
+<h1 align="center">CodeQuest</h1>
+<p align="center"><b>Programming assessments for university labs</b><br><code>Think. Code. Discover.</code></p>
+
+---
+
+**CodeQuest** is a programming examination and student monitoring platform.
 
 An online C, C++ and Python examination platform for a university computer lab. Instructors create
 examinations from a reusable question bank, assign students, watch them live, and grade

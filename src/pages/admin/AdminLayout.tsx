@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { cx } from '../../lib/utils';
+import { Logo } from '../../components/Logo';
 
 const NAV = [
   { to: '/admin', label: 'Overview', end: true },
@@ -18,11 +19,7 @@ export default function AdminLayout() {
     <div className="flex min-h-full">
       <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col bg-navy-900 text-navy-100">
         <div className="flex items-center gap-2 border-b border-navy-800 px-4 py-4">
-          <div className="flex h-8 w-8 items-center justify-center rounded bg-navy-700 font-mono text-xs font-bold text-white">{'</>'}</div>
-          <div>
-            <div className="text-sm font-semibold text-white">Exam Platform</div>
-            <div className="text-xs text-navy-300">Administrator</div>
-          </div>
+          <Logo caption="Administrator" />
         </div>
         <nav className="flex-1 space-y-0.5 p-2">
           {NAV.map((n) => (
@@ -33,7 +30,7 @@ export default function AdminLayout() {
               className={({ isActive }) =>
                 cx(
                   'block rounded-md px-3 py-2 text-sm transition-colors',
-                  isActive ? 'bg-navy-700 font-medium text-white' : 'text-navy-200 hover:bg-navy-800 hover:text-white',
+                  isActive ? 'border-l-2 border-brand-300 bg-navy-700 font-medium text-white' : 'border-l-2 border-transparent text-navy-200 hover:bg-navy-800 hover:text-white',
                 )
               }
             >

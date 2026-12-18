@@ -13,3 +13,9 @@ piston/data
 
 # Student data, passwords and quiz files: never commit
 AIQuiz/
+
+# ElevenLabs API key (never commit)
+11lab.txt
+
+# Original logo export (a copy lives in docs/brand/)
+CodeQuest*Logo suite*.png

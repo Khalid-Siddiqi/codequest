@@ -4,7 +4,7 @@ import { cx } from '../lib/utils';
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'success' | 'dark';
 
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-navy-700 text-white hover:bg-navy-600 border-navy-700',
+  primary: 'bg-brand-600 text-white hover:bg-brand-700 border-brand-600',
   secondary: 'bg-white text-slate-700 hover:bg-slate-50 border-slate-300',
   danger: 'bg-red-600 text-white hover:bg-red-700 border-red-600',
   success: 'bg-emerald-600 text-white hover:bg-emerald-700 border-emerald-600',
@@ -58,7 +58,7 @@ export function Field({ label, hint, children, className }: { label: string; hin
 }
 
 const inputCls =
-  'rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-500 focus:outline-none focus:ring-2 focus:ring-navy-500/20 disabled:bg-slate-100';
+  'rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:bg-slate-100';
 
 /** Full width unless the caller sets an explicit width (w-20, w-40, w-auto, …). */
 const width = (className?: string) => (/(^|\s)w-/.test(className ?? '') ? '' : 'w-full');
@@ -91,7 +91,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 const BADGE: Record<string, string> = {
   gray: 'bg-slate-100 text-slate-700 ring-slate-200',
-  blue: 'bg-blue-50 text-blue-700 ring-blue-200',
+  blue: 'bg-brand-50 text-brand-700 ring-brand-200',
   green: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   amber: 'bg-amber-50 text-amber-800 ring-amber-200',
   red: 'bg-red-50 text-red-700 ring-red-200',
@@ -109,7 +109,7 @@ export function Alert({ kind = 'error', children, className }: { kind?: 'error' 
   const s = {
     error: 'border-red-200 bg-red-50 text-red-800',
     warning: 'border-amber-200 bg-amber-50 text-amber-900',
-    info: 'border-blue-200 bg-blue-50 text-blue-900',
+    info: 'border-brand-200 bg-brand-50 text-brand-900',
     success: 'border-emerald-200 bg-emerald-50 text-emerald-900',
   }[kind];
   return <div className={cx('rounded-md border px-3 py-2 text-sm', s, className)}>{children}</div>;

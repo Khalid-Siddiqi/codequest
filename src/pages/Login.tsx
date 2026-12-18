@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { Alert, Button, Field, Input } from '../components/ui';
+import { Signature } from '../components/Logo';
 
 export default function Login() {
   const { signIn, profile, loading } = useAuth();
@@ -28,15 +29,12 @@ export default function Login() {
   }
 
   return (
-    <div className="flex min-h-full flex-col items-center justify-center bg-navy-900 px-4">
-      <div className="mb-6 text-center">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-lg bg-navy-700 font-mono text-lg font-bold text-white">
-          {'</>'}
-        </div>
-        <h1 className="text-xl font-semibold text-white">Programming Examination</h1>
-        <p className="mt-1 text-sm text-navy-200">Computer Laboratory</p>
+    <div className="flex min-h-full flex-col items-center justify-center bg-navy-900 px-4 py-10">
+      <div className="mb-8">
+        <Signature />
       </div>
-      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-lg bg-white p-6 shadow-lg">
+      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-lg border-t-4 border-brand-300 bg-white p-6 shadow-2xl shadow-black/40">
+        <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500">Programming assessments · Sign in</div>
         <Field label="Student ID" hint="Administrators sign in with their email address.">
           <Input
             autoFocus

@@ -129,6 +129,17 @@ serve(async (req, body) => {
       return json({ ok: true });
     }
 
+    case 'delete': {
+      // Permanently removes a student account and, through ON DELETE CASCADE,
+      // their profile, attempts, answers, answer history and activity events.
+      const id = str(body.id, 'id', { max: 64 });
+      const { data: target } = await db.from('profiles').select('id, role').eq('id', id).maybeSingle();
+      if (!target || target.role !== 'student') throw new HttpError(404, 'Student not found.');
+      const { error } = await db.auth.admin.deleteUser(id);
+      if (error) throw new HttpError(400, error.message);
+      return json({ ok: true });
+    }
+
     default:
       throw new HttpError(400, 'Unknown action.');
   }
