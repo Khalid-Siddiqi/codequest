@@ -1,7 +1,8 @@
 # Piston code-execution server for the examination platform (see piston/README.md).
 #
-# On a Windows/Linux PC without a domain: run start-exam-runner.ps1, which starts
-# piston + gate + tunnel (profile "exam") and connects the website to it.
+# On a Windows PC without a domain: run start-exam-runner.ps1, which starts
+# piston + gate (profile "exam") and the Cloudflare tunnel (cloudflared.exe on
+# Windows, see tunnel-common.ps1) and connects the website to it.
 # On a server with Cloudflare Access: `docker compose up -d` starts only piston.
 services:
   piston:
@@ -52,14 +53,15 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
 
-  # Free Cloudflare quick tunnel: gives the gate a public https://*.trycloudflare.com
-  # address (no account or domain needed). The address changes when it restarts;
-  # start-exam-runner.ps1 reads it and updates the Supabase secret.
+  # NOT USED any more (profile "docker-tunnel" is never started by the scripts):
+  # the quick tunnel now runs as cloudflared.exe on Windows, because on
+  # 2026-12-22 Docker Desktop's network stopped reaching Cloudflare mid-exam.
+  # Kept for Linux hosts:  docker compose --profile exam --profile docker-tunnel up -d
   tunnel:
     image: cloudflare/cloudflared:latest
     container_name: piston_tunnel
     restart: unless-stopped
-    profiles: ["exam"]
+    profiles: ["docker-tunnel"]
     depends_on: [gate]
     command: tunnel --no-autoupdate --url http://gate:8080
 

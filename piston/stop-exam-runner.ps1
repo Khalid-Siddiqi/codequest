@@ -9,6 +9,7 @@
 $ErrorActionPreference = 'Continue'
 $PistonDir = $PSScriptRoot
 $ProjectDir = Split-Path $PistonDir -Parent
+. (Join-Path $PistonDir 'tunnel-common.ps1')
 
 # Stop the tunnel watchdog first, or it would bring the tunnel back.
 $pidFile = Join-Path $PistonDir '.watchdog.pid'
@@ -23,9 +24,11 @@ if (Test-Path $pidFile) {
 }
 Remove-Item (Join-Path $PistonDir '.tunnel-url') -Force -ErrorAction SilentlyContinue
 
+Stop-HostTunnel
 Push-Location $PistonDir
-docker compose --profile exam stop tunnel gate 2>&1 | Out-Null
+docker compose --profile exam stop gate 2>&1 | Out-Null
 Pop-Location
+docker rm -f piston_tunnel 2>&1 | Out-Null   # old in-Docker tunnel, if still there
 Write-Host 'Tunnel and gate stopped.' -ForegroundColor Green
 
 $ref = (Get-Content (Join-Path $ProjectDir 'supabase\.temp\project-ref') -Raw).Trim()

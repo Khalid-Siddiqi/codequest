@@ -22,3 +22,4 @@ oop-quiz/
 CodeQuest*Logo suite*.png
 piston/.tunnel-url
 piston/.watchdog.pid
+piston/cloudflared.log

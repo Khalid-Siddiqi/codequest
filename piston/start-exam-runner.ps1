@@ -7,12 +7,14 @@
 # What it does:
 #   1. checks that Docker Desktop is running
 #   2. creates the gate password once (piston\.env, never leaves this PC except to Supabase)
-#   3. starts Piston + password gate + free Cloudflare tunnel
+#   3. starts Piston + password gate (Docker) and the free Cloudflare tunnel
+#      (cloudflared.exe on Windows, outside Docker; see tunnel-common.ps1)
 #   4. installs C/C++ and Python into Piston if they are missing (first run only)
 #   5. tests the public tunnel address (with and without the password)
 #   6. tells the Supabase server to send all student code to this PC
 #
-# Requirements: Docker Desktop, Node.js, and `npx supabase login` done once in the project folder.
+# Requirements: Docker Desktop, Node.js, cloudflared (winget install Cloudflare.cloudflared),
+# and `npx supabase login` done once in the project folder.
 #
 # At the end it opens the tunnel watchdog (tunnel-watchdog.ps1) in its own window,
 # which reconnects automatically if Cloudflare drops the free tunnel.
@@ -26,6 +28,7 @@ $ErrorActionPreference = 'Continue'
 $PistonDir = $PSScriptRoot
 $ProjectDir = Split-Path $PistonDir -Parent
 $EnvFile = Join-Path $PistonDir '.env'
+. (Join-Path $PistonDir 'tunnel-common.ps1')
 
 function Say($text, $color = 'Gray') { Write-Host $text -ForegroundColor $color }
 function Fail($text) { Write-Host ''; Write-Host "FAILED: $text" -ForegroundColor Red; exit 1 }
@@ -57,12 +60,16 @@ if (-not $token) {
 }
 
 # 3. Containers --------------------------------------------------------------
+$cloudflared = Find-Cloudflared
+if (-not $cloudflared) { Fail 'cloudflared is not installed. In PowerShell run:  winget install Cloudflare.cloudflared   then run this again.' }
 Push-Location $PistonDir
+# The old tunnel container (cloudflared inside Docker) is no longer used.
+docker rm -f piston_tunnel 2>&1 | Out-Null
 docker compose --profile exam up -d 2>&1 | Out-Null
 $upOk = $LASTEXITCODE -eq 0
 Pop-Location
 if (-not $upOk) { Fail 'Could not start the containers. Run: docker compose --profile exam up -d   (in the piston folder) to see the error.' }
-Say '[3/6] Piston, gate and tunnel containers are running.' Green
+Say '[3/6] Piston and gate containers are running.' Green
 
 # Wait for Piston to answer locally
 $runtimes = $null
@@ -87,27 +94,20 @@ $summary = ($runtimes | Where-Object { $_.language -in @('c', 'c++', 'python') }
 Say "[4/6] Languages ready: $summary" Green
 
 # 5. Tunnel address ----------------------------------------------------------
-$url = $null
-# Ask cloudflared itself for its current address (its metrics server answers
-# /quicktunnel; the gate container has wget). Reading `docker logs` is not
-# reliable: the logs keep old, dead addresses from earlier runs, and Docker 29
-# can return old lines for --tail/--since after a container restart.
-for ($i = 0; $i -lt 45 -and -not $url; $i++) {
-  $info = (docker exec piston_gate wget -qO- -T 5 http://tunnel:20241/quicktunnel 2>$null | Out-String).Trim()
-  if ($info -match '"hostname"\s*:\s*"([a-z0-9-]+\.trycloudflare\.com)"') { $url = "https://$($Matches[1])" }
-  else { Start-Sleep -Seconds 2 }
-}
-if (-not $url) { Fail 'The Cloudflare tunnel did not start. Check the internet connection (outbound port 7844 must be allowed) and run this again.' }
+$gateOk = $false
+for ($i = 0; $i -lt 20 -and -not $gateOk; $i++) { if (Test-Gate $token) { $gateOk = $true } else { Start-Sleep -Seconds 2 } }
+if (-not $gateOk) { Fail 'The password gate does not answer on this PC (container piston_gate). Check Docker Desktop.' }
+# Always start a fresh tunnel: an old quick tunnel may already be dead.
+Start-HostTunnel $cloudflared
+$url = Wait-TunnelUrl $null 90
+if (-not $url) { Fail "The Cloudflare tunnel did not start. Check the internet connection and see piston\cloudflared.log." }
 
-$headers = @{ 'X-Exam-Token' = $token }
-$through = $null
+$through = $false
 for ($i = 0; $i -lt 30 -and -not $through; $i++) {
-  try { $through = Invoke-RestMethod -Uri "$url/api/v2/runtimes" -Headers $headers -TimeoutSec 10 } catch { Start-Sleep -Seconds 3 }
+  if (Test-Tunnel $url $token) { $through = $true } else { Start-Sleep -Seconds 3 }
 }
 if (-not $through) { Fail "The tunnel address $url does not answer yet. Wait a minute and run this again." }
-$blocked = $false
-try { Invoke-RestMethod -Uri "$url/api/v2/runtimes" -TimeoutSec 10 | Out-Null } catch { $blocked = $true }
-if (-not $blocked) { Fail 'The gate let a request without the password through. Do not use the runner; check piston\gate.' }
+if (-not (Test-Refuses $url)) { Fail 'The gate let a request without the password through. Do not use the runner; check piston\gate.' }
 Say "[5/6] Tunnel works and is password-protected: $url" Green
 
 # 6. Point the website (Supabase Edge Functions) at this PC -------------------
