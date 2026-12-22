@@ -5,6 +5,7 @@ import { callFunction, errorMessage, supabase } from '../../lib/supabase';
 import type { Attempt, Exam, RunResult, Submission } from '../../lib/types';
 import { LANGUAGE_LABEL, applyServerTime, cx, fmtDateTime, fmtDuration, fmtMarks, fmtTime, serverNow, syncServerClock } from '../../lib/utils';
 import { enterFullscreen, fullscreenSupported, useExamMonitor } from '../../hooks/useExamMonitor';
+import { usePanelSize } from '../../hooks/usePanelSize';
 import CodeEditor, { type EditorInstance } from '../../components/CodeEditor';
 import OutputPanel from '../../components/OutputPanel';
 import { Alert, Button, Loading, Modal, Spinner } from '../../components/ui';
@@ -24,6 +25,14 @@ const ADMISSION_POLL_MS = 3_000;
 /** Server answer when this Student ID's exam is tied to a different computer. */
 const OTHER_COMPUTER = /another computer/i;
 const backupKey = (attemptId: string) => `exam-backup:${attemptId}`;
+
+// Adjustable layout (pixels): default size and largest size of each panel.
+const QUESTION_W = () => 380;
+const QUESTION_MAX = () => window.innerWidth * 0.65;
+const BOTTOM_H = () => Math.round((window.innerHeight - 88) * 0.34);
+const BOTTOM_MAX = () => window.innerHeight - 48 - 40 - 120; // header, editor toolbar, keep 120 px of editor
+const STDIN_W = () => 260;
+const STDIN_MAX = () => window.innerWidth * 0.5;
 
 function readBackup(attemptId: string): Backup {
   try {
@@ -94,8 +103,16 @@ export default function ExamRoom() {
   const lifelinesUsed = monitor.warningCount ?? attempt?.warning_count ?? 0;
   const lifelinesLeft = Math.max(0, lifelineLimit - lifelinesUsed);
   const locked = phase === 'running' && (monitor.locked ?? !!attempt?.locked_at);
+  // The lock was set by the invigilator (Block), not by running out of lifelines.
+  const [blockedState, setBlocked] = useState<boolean | null>(null);
+  const blocked = blockedState ?? !!attempt?.blocked_by_invigilator;
   const lockedRef = useRef(false);
   lockedRef.current = locked;
+
+  // Adjustable layout: question panel width, output/input height, input width.
+  const questionPanel = usePanelSize('exam.layout.question', QUESTION_W, 240, QUESTION_MAX, 'right');
+  const bottomPanel = usePanelSize('exam.layout.bottom', BOTTOM_H, 96, BOTTOM_MAX, 'up');
+  const stdinPanel = usePanelSize('exam.layout.stdin', STDIN_W, 160, STDIN_MAX, 'left');
 
   const questions = useMemo(() => attempt?.questions ?? [], [attempt]);
   const q = questions[current];
@@ -325,7 +342,8 @@ export default function ExamRoom() {
         setConn('offline');
         return;
       }
-      const r = data as { server_time: string; status: string; ends_at: string; warning_count: number; locked?: boolean };
+      const r = data as { server_time: string; status: string; ends_at: string; warning_count: number; locked?: boolean; blocked?: boolean };
+      if (typeof r.blocked === 'boolean') setBlocked(r.blocked);
       applyServerTime(r.server_time, t0);
       // The invigilator may have given extra time.
       if (r.ends_at)
@@ -398,8 +416,9 @@ export default function ExamRoom() {
     (document.activeElement as HTMLElement | null)?.blur?.();
     const poll = setInterval(async () => {
       const { data } = await supabase.rpc('heartbeat', { p_attempt_id: attempt.id, p_active: false });
-      const r = data as { status: string; warning_count: number; locked?: boolean } | null;
+      const r = data as { status: string; warning_count: number; locked?: boolean; blocked?: boolean } | null;
       if (!r) return;
+      if (typeof r.blocked === 'boolean') setBlocked(r.blocked);
       monitor.setWarningCount(r.warning_count);
       if (typeof r.locked === 'boolean') monitor.setLocked(r.locked);
       if (r.status === 'submitted') setPhase('submitted');
@@ -475,6 +494,23 @@ export default function ExamRoom() {
     }
   }, [phase, remaining, submit, submitting]);
 
+  // Submitted by mistake: the invigilator can reopen the examination (Rules.md).
+  // The submitted page checks every few seconds and offers "Resume" when it is reopened.
+  useEffect(() => {
+    if (phase !== 'submitted' || !attempt) return;
+    const t = setInterval(async () => {
+      const { data } = await supabase.from('exam_attempts').select('*').eq('id', attempt.id).maybeSingle();
+      const a = data as Attempt | null;
+      if (a && a.status === 'in_progress') {
+        autoSubmitted.current = false;
+        setSubmitError('');
+        setAttempt(a);
+        setPhase('resume');
+      }
+    }, 5000);
+    return () => clearInterval(t);
+  }, [phase, attempt]);
+
   // ------------------------------------------------------------------ render helpers
   void dirtyTick;
   const ext = attempt?.language === 'c' ? 'c' : attempt?.language === 'python' ? 'py' : 'cpp';
@@ -503,6 +539,9 @@ export default function ExamRoom() {
           <p className="mt-1 text-sm text-slate-600">{exam?.title}</p>
           {attempt?.submitted_at && <p className="mt-1 text-sm text-slate-500">Submitted at {fmtDateTime(attempt.submitted_at)}</p>}
           <p className="mt-3 text-sm text-slate-600">Your answers have been saved. You may now close this page or sign out.</p>
+          <p className="mt-2 text-xs text-slate-500">
+            Submitted by mistake? Tell the invigilator and keep this page open. If they reopen your examination, a Resume button appears here.
+          </p>
           <Button className="mt-5" variant="secondary" onClick={() => navigate('/student')}>
             Back to my examinations
           </Button>
@@ -663,7 +702,7 @@ export default function ExamRoom() {
 
       <div className="flex min-h-0 flex-1">
         {/* Left panel: question */}
-        <aside className="flex w-[380px] shrink-0 flex-col border-r border-slate-700 bg-slate-50 text-slate-900">
+        <aside style={{ width: questionPanel.size }} className="flex shrink-0 flex-col bg-slate-50 text-slate-900">
           <nav className="flex flex-wrap gap-1.5 border-b border-slate-200 p-3">
             {questions.map((x, i) => (
               <button
@@ -725,6 +764,7 @@ export default function ExamRoom() {
             </Button>
           </div>
         </aside>
+        <DragHandle axis="x" label="Resize the question panel" {...questionPanel.handle} />
 
         {/* Main + bottom panels */}
         <section className="flex min-w-0 flex-1 flex-col">
@@ -771,8 +811,9 @@ export default function ExamRoom() {
               />
             )}
           </div>
-          <div className="grid h-[34%] min-h-40 shrink-0 grid-cols-[1fr_260px] border-t border-slate-700">
-            <div className="flex min-h-0 flex-col">
+          <DragHandle axis="y" label="Resize the output and input area" {...bottomPanel.handle} />
+          <div style={{ height: bottomPanel.size }} className="flex shrink-0">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <div className="flex h-8 items-center border-b border-slate-700 bg-slate-800 px-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
                 Output
               </div>
@@ -784,7 +825,8 @@ export default function ExamRoom() {
                 )}
               </div>
             </div>
-            <div className="flex min-h-0 flex-col border-l border-slate-700">
+            <DragHandle axis="x" label="Resize the program input box" {...stdinPanel.handle} />
+            <div style={{ width: stdinPanel.size }} className="flex min-h-0 shrink-0 flex-col">
               <div className="flex h-8 items-center border-b border-slate-700 bg-slate-800 px-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
                 Program input (stdin)
               </div>
@@ -839,11 +881,13 @@ export default function ExamRoom() {
         <div className="fixed inset-0 z-[55] flex items-center justify-center bg-red-950/95 p-6">
           <div className="max-w-md rounded-lg bg-white p-6 text-center text-slate-900 shadow-2xl">
             <div className="text-4xl">🔒</div>
-            <h2 className="mt-2 text-lg font-semibold text-red-700">Your examination is locked</h2>
+            <h2 className="mt-2 text-lg font-semibold text-red-700">{blocked ? 'Your examination has been blocked' : 'Your examination is locked'}</h2>
             <p className="mt-2 text-sm text-slate-700">
-              {lifelineLimit === 1
-                ? 'You left fullscreen or switched away from the examination. The invigilator has been alerted.'
-                : `You have used all ${lifelineLimit} lifelines. The invigilator has been alerted.`}
+              {blocked
+                ? 'The invigilator has blocked your examination.'
+                : lifelineLimit === 1
+                  ? 'You left fullscreen or switched away from the examination. The invigilator has been alerted.'
+                  : `You have used all ${lifelineLimit} lifelines. The invigilator has been alerted.`}
             </p>
             <p className="mt-2 text-sm text-slate-700">
               Stay at your computer. Only the invigilator can unlock your examination. Your code is kept.
@@ -908,6 +952,32 @@ export default function ExamRoom() {
           <Spinner /> <span className="ml-3">Submitting your answers…</span>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Drag (or arrow keys) to resize the panel next to it; double-click resets it. */
+function DragHandle({ axis, label, ...events }: { axis: 'x' | 'y'; label: string } & React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      role="separator"
+      aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
+      aria-label={label}
+      title={`${label} (drag; double-click to reset)`}
+      tabIndex={0}
+      className={cx(
+        'group relative shrink-0 touch-none bg-slate-700 outline-none transition-colors hover:bg-navy-500 focus-visible:bg-navy-500',
+        axis === 'x' ? 'w-1.5 cursor-col-resize' : 'h-1.5 cursor-row-resize',
+      )}
+      {...events}
+    >
+      {/* grip dots */}
+      <span
+        className={cx(
+          'pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-400 group-hover:bg-white',
+          axis === 'x' ? 'h-8 w-0.5' : 'h-0.5 w-8',
+        )}
+      />
     </div>
   );
 }

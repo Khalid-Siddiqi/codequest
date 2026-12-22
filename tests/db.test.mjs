@@ -354,6 +354,74 @@ await onPc(PC2, async () => {
   ok(s.status === 'submitted', 'the allowed computer submits');
 });
 
+// --- block: the invigilator blocks a student during the exam (Rules.md) ---------------
+let bexam, ba;
+await as(admin.id, async () => {
+  [bexam] = await q(`insert into exams (title, language, duration_minutes, start_at, end_at, status, warning_threshold)
+                    values ('Block','c',60, now()-interval '5 min', now()+interval '2 hours','published', 3) returning *`);
+  await q(`insert into exam_questions (exam_id, question_id, marks) values ($1,$2,5)`, [bexam.id, qn2.id]);
+  await q(`insert into exam_students (exam_id, student_id) values ($1,$2)`, [bexam.id, s2.id]);
+});
+await as(s2.id, async () => {
+  [ba] = await q('select (public.start_exam($1)).*', [bexam.id]);
+  ok(!!(await err(() => q('select public.admin_block_attempt($1)', [ba.id]))), 'student cannot block (or call admin block)');
+});
+await as(admin.id, async () => {
+  const [b] = await q('select * from public.admin_block_attempt($1)', [ba.id]);
+  ok(b.locked_at !== null && b.blocked_by_invigilator === true, 'admin blocks the attempt');
+  const [b2] = await q('select * from public.admin_block_attempt($1)', [ba.id]);
+  ok(b2.blocked_by_invigilator === true, 'second block is harmless');
+});
+ok((await q(`select count(*)::int n from activity_events where attempt_id=$1 and event_type='exam_blocked'`, [ba.id]))[0].n === 1, 'exam_blocked recorded once');
+await as(s2.id, async () => {
+  const hb = (await q('select public.heartbeat($1, false) r', [ba.id]))[0].r;
+  ok(hb.locked === true && hb.blocked === true, 'heartbeat reports locked + blocked');
+  const e = await err(() => q(`select public.save_answer($1,$2,'x','autosave')`, [ba.id, qn2.id]));
+  ok(e && e.includes('locked'), 'save_answer refused while blocked');
+  await q('update exam_attempts set locked_at = null, blocked_by_invigilator = false where id = $1', [ba.id]).catch(() => {});
+});
+ok((await q('select blocked_by_invigilator b from exam_attempts where id=$1', [ba.id]))[0].b === true, 'student cannot lift the block by updating the table');
+await as(admin.id, async () => {
+  const [u] = await q('select (public.admin_unlock_attempt($1)).*', [ba.id]);
+  ok(u.locked_at === null && u.blocked_by_invigilator === false, 'Unlock lifts the block');
+});
+await as(s2.id, async () => {
+  ok((await q('select public.heartbeat($1, false) r', [ba.id]))[0].r.blocked === false, 'heartbeat reports not blocked after unlock');
+  ok(!(await err(() => q(`select public.save_answer($1,$2,'after unblock','autosave')`, [ba.id, qn2.id]))), 'saving works again after unblock');
+  await q(`select public.submit_exam($1, '[]'::jsonb)`, [ba.id]);
+});
+await as(admin.id, async () => {
+  ok(!!(await err(() => q('select public.admin_block_attempt($1)', [ba.id]))), 'cannot block a submitted attempt');
+});
+
+// --- reopen: student submitted by mistake, invigilator lets them back in (Rules.md) ---
+// `ba` (Block exam) was submitted above.
+await q(`update submissions set auto_score = 3, test_results = '{"x":1}', manual_marks = 4 where attempt_id = $1`, [ba.id]);
+await as(s2.id, async () => {
+  ok(!!(await err(() => q('select public.admin_reopen_attempt($1, 0)', [ba.id]))), 'student cannot reopen their own exam');
+});
+await as(admin.id, async () => {
+  const [r] = await q('select * from public.admin_reopen_attempt($1, 0)', [ba.id]);
+  ok(r.status === 'in_progress' && r.submitted_at === null, 'admin reopens a submitted exam (time that was left is kept)');
+  ok(!!(await err(() => q('select public.admin_reopen_attempt($1, 0)', [ba.id]))), 'cannot reopen an exam that is in progress');
+});
+const [rs] = await q('select auto_score, test_results, manual_marks from submissions where attempt_id=$1', [ba.id]);
+ok(rs.auto_score === null && rs.test_results === null && Number(rs.manual_marks) === 4, 'reopen clears stale auto marks, keeps manual marks');
+ok((await q(`select count(*)::int n from activity_events where attempt_id=$1 and event_type='exam_reopened'`, [ba.id]))[0].n === 1, 'exam_reopened recorded');
+await as(s2.id, async () => {
+  ok(!(await err(() => q(`select public.save_answer($1,$2,'after reopen','autosave')`, [ba.id, qn2.id]))), 'student can save again after reopen');
+  await q(`select public.submit_exam($1, '[]'::jsonb)`, [ba.id]);
+});
+await q(`update exam_attempts set ends_at = now() - interval '10 minutes', started_at = now() - interval '70 minutes' where id = $1`, [ba.id]);
+await as(admin.id, async () => {
+  const e = await err(() => q('select public.admin_reopen_attempt($1, 0)', [ba.id]));
+  ok(e && e.includes('time is over'), 'time over: reopen needs extra minutes');
+  const [r] = await q('select * from public.admin_reopen_attempt($1, 5)', [ba.id]);
+  const mins = (new Date(r.ends_at) - Date.now()) / 60000;
+  ok(r.status === 'in_progress' && mins > 4 && mins <= 5.1, 'time over: reopen with 5 minutes gives 5 minutes from now');
+  ok(!!(await err(() => q('select public.admin_reopen_attempt($1, 999)', [ba.id]))), 'extra minutes are capped');
+});
+
 // deactivated student
 await q(`update profiles set is_active=false where id=$1`, [s1.id]);
 await as(s1.id, async () => {

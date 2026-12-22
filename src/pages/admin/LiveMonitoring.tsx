@@ -30,7 +30,7 @@ const STATUS_COLOR: Record<LiveStatus, 'gray' | 'green' | 'amber' | 'red' | 'nav
 };
 
 const ATTEMPT_COLS =
-  'id, exam_id, student_id, status, started_at, ends_at, submitted_at, warning_count, is_fullscreen, is_visible, is_focused, last_heartbeat_at, last_activity_at, locked_at, move_allowed';
+  'id, exam_id, student_id, status, started_at, ends_at, submitted_at, warning_count, is_fullscreen, is_visible, is_focused, last_heartbeat_at, last_activity_at, locked_at, move_allowed, blocked_by_invigilator';
 
 function beep(times = 1) {
   for (let i = 1; i < times; i++) setTimeout(() => beep(), i * 260);
@@ -280,6 +280,38 @@ export default function LiveMonitoring() {
     setAttempts((prev) => ({ ...prev, [u.student_id]: { ...prev[u.student_id], ...u } }));
     setToasts((t) => t.filter((x) => !(x.event_type === 'exam_locked' && x.student_id === u.student_id)));
   }
+
+  // Reopen: a student submitted by mistake (Rules.md). They continue with the time
+  // that was left; extra minutes are needed when their time is already over.
+  async function reopen(a: AttemptRow, s: Student) {
+    const left = Math.floor((new Date(a.ends_at).getTime() - serverNow()) / 60_000);
+    const v = window.prompt(
+      left >= 1
+        ? `Reopen the examination for ${s.student_no} — ${s.full_name}?\n\nThey still have about ${left} minute(s) left. Extra minutes to add (0 = none):`
+        : `Reopen the examination for ${s.student_no} — ${s.full_name}?\n\nTheir time is over. How many minutes do they get?`,
+      left >= 1 ? '0' : '10',
+    );
+    if (v === null) return;
+    const minutes = Math.round(Number(v));
+    if (!Number.isFinite(minutes) || minutes < 0) return setError('Enter a number of minutes (0 or more).');
+    const { data, error } = await supabase.rpc('admin_reopen_attempt', { p_attempt_id: a.id, p_minutes: minutes });
+    if (error) return setError(errorMessage(error));
+    const u = data as AttemptRow;
+    setAttempts((prev) => ({ ...prev, [u.student_id]: { ...prev[u.student_id], ...u } }));
+  }
+
+  // Block: the invigilator locks a student's running examination (Rules.md).
+  // Unlock lifts it again. The student's code is kept and the timer keeps running.
+  const [blocking, setBlocking] = useState<string | null>(null);
+  async function block(a: AttemptRow, s: Student) {
+    if (!window.confirm(`Block ${s.student_no} — ${s.full_name}?\n\nTheir examination is locked straight away: they cannot type, save or run code until you press Unlock. Their code is kept and the timer keeps running.`)) return;
+    setBlocking(a.id);
+    const { data, error } = await supabase.rpc('admin_block_attempt', { p_attempt_id: a.id });
+    setBlocking(null);
+    if (error) return setError(errorMessage(error));
+    const u = data as AttemptRow;
+    setAttempts((prev) => ({ ...prev, [u.student_id]: { ...prev[u.student_id], ...u } }));
+  }
   const warningsFeed = feed.filter((e) => e.is_warning);
   const selectedStudent = students.find((s) => s.id === selected);
 
@@ -320,6 +352,7 @@ export default function LiveMonitoring() {
               <span key={s.id} className="flex items-center gap-2 rounded-md border border-red-200 bg-white py-1 pl-3 pr-1 text-sm">
                 <span className="font-mono font-medium">{s.student_no}</span>
                 <span className="text-slate-600">{s.full_name}</span>
+                {a!.blocked_by_invigilator && <Badge color="red">Blocked by you</Badge>}
                 <span className="text-xs text-slate-400">since {fmtTime(a!.locked_at!)}</span>
                 <Button size="sm" variant="danger" loading={unlocking === a!.id} onClick={() => unlock(a!)}>
                   Unlock
@@ -504,6 +537,21 @@ export default function LiveMonitoring() {
                                   Unlock
                                 </Button>
                               )}
+                              {a?.blocked_by_invigilator && a.status === 'in_progress' && <Badge color="red">Blocked</Badge>}
+                              {a && a.status === 'in_progress' && !a.locked_at && (
+                                <button
+                                  type="button"
+                                  title="Lock this student's examination now. Unlock lifts it."
+                                  className="rounded border border-red-300 px-1.5 py-0.5 text-[11px] text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                  disabled={blocking === a.id}
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    void block(a, s);
+                                  }}
+                                >
+                                  {blocking === a.id ? 'Blocking…' : 'Block'}
+                                </button>
+                              )}
                             </span>
                           </Td>
                           <Td>
@@ -532,7 +580,22 @@ export default function LiveMonitoring() {
                             {!a
                               ? '—'
                               : a.status === 'submitted'
-                                ? `Submitted ${fmtShortTime(a.submitted_at)}`
+                                ? (
+                                    <span className="flex items-center gap-2 whitespace-nowrap">
+                                      Submitted {fmtShortTime(a.submitted_at)}
+                                      <button
+                                        type="button"
+                                        title="The student submitted by mistake: let them back into the examination"
+                                        className="rounded border border-slate-300 px-1.5 py-0.5 font-sans text-[11px] text-slate-600 hover:bg-slate-100"
+                                        onClick={(ev) => {
+                                          ev.stopPropagation();
+                                          void reopen(a, s);
+                                        }}
+                                      >
+                                        Reopen
+                                      </button>
+                                    </span>
+                                  )
                                 : (
                                     <span className="flex items-center gap-2 whitespace-nowrap">
                                       {fmtDuration(new Date(a.ends_at).getTime() - now)}
@@ -668,15 +731,15 @@ function Timeline({
               <span
                 className={cx(
                   'leading-5',
-                  e.is_warning || e.event_type === 'exam_locked'
+                  e.is_warning || e.event_type === 'exam_locked' || e.event_type === 'exam_blocked'
                     ? 'font-medium text-red-700'
-                    : e.event_type === 'exam_unlocked'
+                    : e.event_type === 'exam_unlocked' || e.event_type === 'exam_reopened'
                       ? 'font-medium text-emerald-700'
                       : 'text-slate-700',
                 )}
               >
                 {e.is_warning && '⚠ '}
-                {e.event_type === 'exam_locked' && '🔒 '}
+                {(e.event_type === 'exam_locked' || e.event_type === 'exam_blocked') && '🔒 '}
                 {EVENT_LABEL[e.event_type]}
                 {e.is_warning &&
                   e.details?.warning_number != null &&

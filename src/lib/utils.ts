@@ -31,6 +31,8 @@ export const EVENT_LABEL: Record<EventType, string> = {
   time_added: 'Extra time added',
   device_blocked: 'Tried to open the exam on another computer',
   device_changed: 'Moved to another computer (allowed)',
+  exam_blocked: 'BLOCKED by the invigilator',
+  exam_reopened: 'Reopened by the invigilator (after submitting)',
 };
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');

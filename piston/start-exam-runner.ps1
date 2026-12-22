@@ -82,11 +82,14 @@ Say "[4/6] Languages ready: $summary" Green
 
 # 5. Tunnel address ----------------------------------------------------------
 $url = $null
+# Ask cloudflared itself for its current address (its metrics server answers
+# /quicktunnel; the gate container has wget). Reading `docker logs` is not
+# reliable: the logs keep old, dead addresses from earlier runs, and Docker 29
+# can return old lines for --tail/--since after a container restart.
 for ($i = 0; $i -lt 45 -and -not $url; $i++) {
-  # "$_" turns each log line (cloudflared writes to stderr) into plain text without line wrapping.
-  $logs = (docker logs piston_tunnel 2>&1 | ForEach-Object { "$_" }) -join "`n"
-  $found = [regex]::Matches($logs, 'https://[a-z0-9-]+\.trycloudflare\.com')
-  if ($found.Count -gt 0) { $url = $found[$found.Count - 1].Value } else { Start-Sleep -Seconds 2 }
+  $info = (docker exec piston_gate wget -qO- -T 5 http://tunnel:20241/quicktunnel 2>$null | Out-String).Trim()
+  if ($info -match '"hostname"\s*:\s*"([a-z0-9-]+\.trycloudflare\.com)"') { $url = "https://$($Matches[1])" }
+  else { Start-Sleep -Seconds 2 }
 }
 if (-not $url) { Fail 'The Cloudflare tunnel did not start. Check the internet connection (outbound port 7844 must be allowed) and run this again.' }
 

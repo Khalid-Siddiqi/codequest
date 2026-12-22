@@ -16,9 +16,15 @@ services:
     volumes:
       # Installed compilers live in a Docker volume (fast; survives restarts and upgrades).
       - piston_packages:/piston/packages
+    # Hard caps for the whole runner, so even many hostile programs at once cannot
+    # starve Docker, the gate or the tunnel (Docker Desktop's VM has ~8 GB here).
+    mem_limit: 5g
+    memswap_limit: 5g
+    cpus: 10          # of 12; leaves room for Windows, the gate and the tunnel
+    pids_limit: 4096
     tmpfs:
-      - /piston/jobs:exec,uid=1000,gid=1000,mode=711
-      - /tmp:exec
+      - /piston/jobs:exec,uid=1000,gid=1000,mode=711,size=1g
+      - /tmp:exec,size=1g
     environment:
       - PISTON_RUN_TIMEOUT=15000         # max ms per run; Python with pandas/scikit-learn needs ~5 s (keep >= PISTON_MAX_RUN_TIMEOUT_MS secret)
       - PISTON_RUN_CPU_TIME=15000        # max CPU ms per run
@@ -27,6 +33,9 @@ services:
       - PISTON_MAX_PROCESS_COUNT=64      # stops fork bombs
       - PISTON_MAX_CONCURRENT_JOBS=8     # parallel runs (others wait in a queue); keeps the PC responsive
       - PISTON_DISABLE_NETWORKING=true   # student programs get no network
+      - PISTON_COMPILE_MEMORY_LIMIT=536870912  # 512 MB per compile (default: unlimited; a template/#include bomb could eat all RAM)
+      - PISTON_RUN_MEMORY_LIMIT=536870912      # 512 MB ceiling per run (questions ask for less; max allowed is 500 MB)
+      - PISTON_MAX_FILE_SIZE=10000000          # 10 MB per file a program writes (disk-filling)
 
   # Password gate: only requests carrying the secret X-Exam-Token header reach
   # Piston, and only the run endpoints (package install/remove is not reachable).

@@ -13,6 +13,7 @@ piston/data
 
 # Student data, passwords and quiz files: never commit
 AIQuiz/
+oop-quiz/
 
 # ElevenLabs API key (never commit)
 11lab.txt

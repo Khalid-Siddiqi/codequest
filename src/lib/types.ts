@@ -110,6 +110,8 @@ export interface Attempt {
   session_id?: string | null;
   /** The invigilator allowed another computer to take over. */
   move_allowed?: boolean;
+  /** The lock was set by the invigilator (Block), not by running out of lifelines. */
+  blocked_by_invigilator?: boolean;
   overall_feedback: string;
 }
 
@@ -182,7 +184,9 @@ export type EventType =
   | 'exam_unlocked'
   | 'time_added'
   | 'device_blocked'
-  | 'device_changed';
+  | 'device_changed'
+  | 'exam_blocked'
+  | 'exam_reopened';
 
 export interface ActivityEvent {
   id: number;
