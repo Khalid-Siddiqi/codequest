@@ -49,6 +49,22 @@ function beep(times = 1) {
   }
 }
 
+const canNotify = typeof window !== 'undefined' && 'Notification' in window;
+
+/** A Windows/browser desktop notification, shown even when this tab is in the background. */
+function desktopAlert(title: string, body: string, tag: string) {
+  if (!canNotify || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(title, { body, tag, requireInteraction: true });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+  } catch {
+    /* notifications not available */
+  }
+}
+
 export default function LiveMonitoring() {
   const [params, setParams] = useSearchParams();
   const examId = params.get('exam') ?? '';
@@ -69,6 +85,9 @@ export default function LiveMonitoring() {
   const [sortByWarnings, setSortByWarnings] = useState(false);
   const soundRef = useRef(sound);
   soundRef.current = sound;
+  const [notifyPerm, setNotifyPerm] = useState(canNotify ? Notification.permission : 'denied');
+  const studentsRef = useRef(students);
+  studentsRef.current = students;
 
   const exam = exams?.find((e) => e.id === examId);
 
@@ -137,8 +156,8 @@ export default function LiveMonitoring() {
           if (e.is_warning || e.event_type === 'exam_locked') {
             const isLock = e.event_type === 'exam_locked';
             setFlash((f) => ({ ...f, [e.student_id]: Date.now() }));
-            // With 1 lifeline every warning is followed by a lock: show only the lock alert.
-            const lockFollows = e.is_warning && Number(e.details?.warning_limit) === 1;
+            // With 1 lifeline (or lock on every exit) every warning is followed by a lock: show only the lock alert.
+            const lockFollows = e.is_warning && (Number(e.details?.warning_limit) === 1 || e.details?.lock_every_exit === true);
             if (!lockFollows) {
               setToasts((t) => {
                 const next = [e, ...t];
@@ -148,6 +167,11 @@ export default function LiveMonitoring() {
               if (!isLock) setTimeout(() => setToasts((t) => t.filter((x) => x.id !== e.id)), 8000);
             }
             if (soundRef.current && !lockFollows) beep(isLock ? 3 : 1);
+            if (isLock) {
+              const s = studentsRef.current.find((x) => x.id === e.student_id);
+              const who = s ? `${s.student_no} — ${s.full_name}` : 'A student';
+              desktopAlert(`🔒 ${who} is LOCKED`, 'A lifeline was used. Open Live Monitoring to unlock.', `lock-${e.id}`);
+            }
           }
         },
       )
@@ -334,6 +358,19 @@ export default function LiveMonitoring() {
               <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} className="accent-navy-700" />
               Sound
             </label>
+            {canNotify &&
+              (notifyPerm === 'granted' ? (
+                <span className="text-sm text-emerald-700">Desktop alerts on</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => Notification.requestPermission().then(setNotifyPerm)}
+                  className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-sm text-amber-800 hover:bg-amber-100"
+                  title={notifyPerm === 'denied' ? 'Notifications are blocked: allow them in the browser address bar (site settings).' : undefined}
+                >
+                  {notifyPerm === 'denied' ? 'Desktop alerts blocked' : 'Turn on desktop alerts'}
+                </button>
+              ))}
             <span className={cx('flex items-center gap-1.5 text-xs', rt === 'SUBSCRIBED' ? 'text-emerald-700' : 'text-amber-700')}>
               <span className={cx('h-2 w-2 rounded-full', rt === 'SUBSCRIBED' ? 'bg-emerald-500' : 'bg-amber-500')} />
               {rt === 'SUBSCRIBED' ? 'Live' : 'Connecting…'}

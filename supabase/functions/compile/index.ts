@@ -52,6 +52,8 @@ serve(async (req, body) => {
 
   const question = (attempt.questions as Array<Record<string, unknown>>).find((q) => q.id === questionId);
   if (!question) throw new HttpError(400, 'This question is not part of your examination.');
+  // "Predict the output" / "fix the code" questions: Run is turned off by the admin.
+  if (question.allow_run === false) throw new HttpError(403, 'Running code is turned off for this question. Type your answer in the editor.');
 
   const { data: sub } = await db
     .from('submissions')

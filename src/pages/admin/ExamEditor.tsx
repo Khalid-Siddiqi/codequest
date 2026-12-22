@@ -27,6 +27,7 @@ function defaultForm(threshold: number): Form {
     end_at: end.toISOString(),
     status: 'draft',
     warning_threshold: threshold,
+    lock_every_exit: false,
     require_admission: true,
   };
 }
@@ -253,6 +254,10 @@ export default function ExamEditor() {
         </Field>
         <Field label="Lifelines per student" hint="1 = lock on every exit. Leaving fullscreen or switching tab/app uses one; with none left the student's exam is locked until you unlock it in Live Monitoring (the timer keeps running).">
           <Input type="number" min={1} max={100} value={form.warning_threshold} onChange={(e) => set('warning_threshold', Number(e.target.value))} />
+          <label className="mt-2 flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={!!form.lock_every_exit} onChange={(e) => set('lock_every_exit', e.target.checked)} className="accent-navy-700" />
+            Lock on every exit (each exit still uses a lifeline; only you can let the student back in)
+          </label>
         </Field>
         <Field label="Waiting room" hint="Students wait on the start page until you admit them in Live Monitoring. A student who already started (e.g. after their computer shut down) can resume without waiting.">
           <label className="flex items-center gap-2 text-sm text-slate-700">

@@ -100,6 +100,7 @@ export default function ExamRoom() {
   // Lifelines: every counted warning uses one. When none are left the server
   // locks the attempt until the invigilator unlocks it (the timer keeps running).
   const lifelineLimit = exam?.warning_threshold ?? 3;
+  const lockEveryExit = !!exam?.lock_every_exit;
   const lifelinesUsed = monitor.warningCount ?? attempt?.warning_count ?? 0;
   const lifelinesLeft = Math.max(0, lifelineLimit - lifelinesUsed);
   const locked = phase === 'running' && (monitor.locked ?? !!attempt?.locked_at);
@@ -429,7 +430,7 @@ export default function ExamRoom() {
 
   // ------------------------------------------------------------------ compile
   async function compile() {
-    if (!q || !attempt || running || lockedRef.current) return;
+    if (!q || !attempt || running || lockedRef.current || q.allow_run === false) return;
     setRunning(true);
     setRunError('');
     try {
@@ -493,6 +494,28 @@ export default function ExamRoom() {
       void submit(true);
     }
   }, [phase, remaining, submit, submitting]);
+
+  // No copy / cut / paste / drag-and-drop / right-click anywhere on the exam page,
+  // so code cannot be moved between questions (e.g. from a "Run is off" question
+  // into one that runs) or brought in from outside. Students type everything.
+  const [clipNote, setClipNote] = useState(false);
+  useEffect(() => {
+    if (phase !== 'running') return;
+    let t: number | undefined;
+    const block = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setClipNote(true);
+      window.clearTimeout(t);
+      t = window.setTimeout(() => setClipNote(false), 2500);
+    };
+    const events = ['copy', 'cut', 'paste', 'drop', 'dragstart', 'contextmenu'] as const;
+    events.forEach((ev) => document.addEventListener(ev, block, true));
+    return () => {
+      events.forEach((ev) => document.removeEventListener(ev, block, true));
+      window.clearTimeout(t);
+    };
+  }, [phase]);
 
   // Submitted by mistake: the invigilator can reopen the examination (Rules.md).
   // The submitted page checks every few seconds and offers "Resume" when it is reopened.
@@ -575,6 +598,12 @@ export default function ExamRoom() {
               <li>
                 <b>Leaving fullscreen or switching to another tab or application locks your examination immediately.</b> Only the
                 invigilator can unlock it, and the timer keeps running while it is locked.
+              </li>
+            ) : lockEveryExit ? (
+              <li>
+                You have <b>{lifelineLimit} lifelines</b>.{' '}
+                <b>Every time you leave fullscreen or switch to another tab or application, your examination is locked</b> and one lifeline is
+                used. Only the invigilator can unlock it, and the timer keeps running while it is locked.
               </li>
             ) : (
               <li>
@@ -680,8 +709,13 @@ export default function ExamRoom() {
         ) : (
         <span
           className="flex items-center gap-1 text-xs"
-          title="Each time you leave fullscreen or switch to another tab or application, one lifeline is used. With none left, the examination is locked."
+          title={
+            lockEveryExit
+              ? 'Every time you leave fullscreen or switch to another tab or application, the examination is locked and one lifeline is used.'
+              : 'Each time you leave fullscreen or switch to another tab or application, one lifeline is used. With none left, the examination is locked.'
+          }
         >
+          {lockEveryExit && <span className="text-amber-300">🔒 Every exit locks ·</span>}
           <span className="text-slate-400">Lifelines</span>
           {lifelineLimit <= 10 &&
             Array.from({ length: lifelineLimit }, (_, i) => (
@@ -788,9 +822,15 @@ export default function ExamRoom() {
               <Button size="sm" variant="secondary" onClick={() => q && saveQuestion(q.id, 'manual')} title="Ctrl+S">
                 Save
               </Button>
-              <Button size="sm" onClick={compile} loading={running} title="Ctrl+Enter">
-                {isPython ? '▶ Run' : <>▶ Compile &amp; Run</>}
-              </Button>
+              {q?.allow_run === false ? (
+                <span className="rounded border border-slate-600 px-2 py-1 text-xs text-slate-300" title="This question is answered in writing: running code is turned off.">
+                  Written answer: Run is off
+                </span>
+              ) : (
+                <Button size="sm" onClick={compile} loading={running} title="Ctrl+Enter">
+                  {isPython ? '▶ Run' : <>▶ Compile &amp; Run</>}
+                </Button>
+              )}
             </div>
           </div>
           <div className="min-h-0 flex-1">
@@ -808,6 +848,7 @@ export default function ExamRoom() {
                 }}
                 onSaveShortcut={() => q && saveQuestion(q.id, 'manual')}
                 onRunShortcut={compile}
+                noClipboard
               />
             )}
           </div>
@@ -818,7 +859,11 @@ export default function ExamRoom() {
                 Output
               </div>
               <div className="min-h-0 flex-1">
-                {runError ? (
+                {q?.allow_run === false ? (
+                  <div className="h-full bg-[#1b1f27] p-4 text-sm text-slate-400">
+                    Running code is turned off for this question. Type your answer in the editor above; it is saved automatically.
+                  </div>
+                ) : runError ? (
                   <div className="h-full bg-[#1b1f27] p-4 text-sm text-amber-300">{runError}</div>
                 ) : (
                   <OutputPanel result={result ?? null} running={running} language={attempt?.language} />
@@ -842,6 +887,12 @@ export default function ExamRoom() {
         </section>
       </div>
 
+      {clipNote && (
+        <div className="pointer-events-none fixed bottom-6 left-1/2 z-[70] -translate-x-1/2 rounded-md bg-amber-500 px-4 py-2 text-sm font-medium text-slate-950 shadow-lg">
+          Copy and paste are turned off during the examination. Type your code.
+        </div>
+      )}
+
       {/* Must return to fullscreen before continuing. The timer keeps running. */}
       {needsFullscreen && !locked && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-6">
@@ -852,7 +903,7 @@ export default function ExamRoom() {
               {monitor.lastExitAt ? `This was recorded at ${fmtTime(new Date(monitor.lastExitAt).toISOString())} ` : 'This was recorded '}
               and reported to the invigilator. Return to fullscreen to continue your examination.
             </p>
-            <LifelineNote left={lifelinesLeft} limit={lifelineLimit} />
+            <LifelineNote left={lifelinesLeft} limit={lifelineLimit} every={lockEveryExit} />
             <p className="mt-2 text-sm text-slate-600">
               The timer is still running: <b className="font-mono">{fmtDuration(remaining)}</b> remaining.
             </p>
@@ -872,7 +923,7 @@ export default function ExamRoom() {
             : 'The examination window lost focus (another window or application was used).'}{' '}
           This has been recorded and reported to the invigilator.
         </p>
-        <LifelineNote left={lifelinesLeft} limit={lifelineLimit} />
+        <LifelineNote left={lifelinesLeft} limit={lifelineLimit} every={lockEveryExit} />
         <p className="mt-2 text-sm text-slate-500">Stay on this page until you submit. The timer did not stop.</p>
       </Modal>
 
@@ -997,7 +1048,13 @@ function ConnBadge({ conn, unsaved, lastSaved }: { conn: Conn; unsaved: number; 
   );
 }
 
-function LifelineNote({ left, limit }: { left: number; limit: number }) {
+function LifelineNote({ left, limit, every }: { left: number; limit: number; every?: boolean }) {
+  if (every && limit > 1)
+    return (
+      <p className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+        Lifelines left: {left} of {limit}. Every exit locks your examination until the invigilator unlocks it.
+      </p>
+    );
   if (limit === 1)
     return (
       <p className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm font-medium text-red-800">

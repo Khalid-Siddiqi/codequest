@@ -20,3 +20,5 @@ oop-quiz/
 
 # Original logo export (a copy lives in docs/brand/)
 CodeQuest*Logo suite*.png
+piston/.tunnel-url
+piston/.watchdog.pid

@@ -55,6 +55,7 @@ export default function Exams() {
           start_at: e.start_at,
           end_at: e.end_at,
           warning_threshold: e.warning_threshold,
+          lock_every_exit: e.lock_every_exit ?? false,
           status: 'draft',
         })
         .select()

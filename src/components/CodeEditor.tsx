@@ -17,9 +17,11 @@ interface Props {
   onSaveShortcut?: () => void;
   onRunShortcut?: () => void;
   fontSize?: number;
+  /** Exam room: copy, cut, paste, drag-and-drop and the right-click menu do nothing. */
+  noClipboard?: boolean;
 }
 
-export default function CodeEditor({ value, language, onChange, readOnly, path, onMount, onSaveShortcut, onRunShortcut, fontSize = 14 }: Props) {
+export default function CodeEditor({ value, language, onChange, readOnly, path, onMount, onSaveShortcut, onRunShortcut, fontSize = 14, noClipboard }: Props) {
   const saveRef = useRef(onSaveShortcut);
   const runRef = useRef(onRunShortcut);
   saveRef.current = onSaveShortcut;
@@ -29,6 +31,20 @@ export default function CodeEditor({ value, language, onChange, readOnly, path, 
     registerFormatters();
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => saveRef.current?.());
     editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.Enter, () => runRef.current?.());
+    if (noClipboard) {
+      // Replace the editor's own copy/cut/paste shortcuts with nothing.
+      const none = () => {};
+      for (const k of [
+        m.KeyMod.CtrlCmd | m.KeyCode.KeyC,
+        m.KeyMod.CtrlCmd | m.KeyCode.KeyX,
+        m.KeyMod.CtrlCmd | m.KeyCode.KeyV,
+        m.KeyMod.CtrlCmd | m.KeyMod.Shift | m.KeyCode.KeyV,
+        m.KeyMod.CtrlCmd | m.KeyCode.Insert,
+        m.KeyMod.Shift | m.KeyCode.Insert,
+        m.KeyMod.Shift | m.KeyCode.Delete,
+      ])
+        editor.addCommand(k, none);
+    }
     onMount?.(editor);
   };
 
@@ -67,7 +83,10 @@ export default function CodeEditor({ value, language, onChange, readOnly, path, 
         suggestOnTriggerCharacters: false,
         wordBasedSuggestions: 'off',
         parameterHints: { enabled: false },
-        contextmenu: !readOnly,
+        contextmenu: !readOnly && !noClipboard,
+        dragAndDrop: !noClipboard,
+        dropIntoEditor: { enabled: !noClipboard },
+        emptySelectionClipboard: !noClipboard,
         padding: { top: 8 },
       }}
     />

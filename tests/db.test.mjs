@@ -422,6 +422,55 @@ await as(admin.id, async () => {
   ok(!!(await err(() => q('select public.admin_reopen_attempt($1, 999)', [ba.id]))), 'extra minutes are capped');
 });
 
+// --- allow_run: the question snapshot carries the Run switch ---------------------------
+let rexam;
+await as(admin.id, async () => {
+  const [qq] = await q(`insert into questions (title, language, max_marks, allow_run) values ('Predict','cpp',5,false) returning *`);
+  ok(qq.allow_run === false, 'question can turn Run off');
+  [rexam] = await q(`insert into exams (title, language, duration_minutes, start_at, end_at, status) values ('RunOff','cpp',60, now()-interval '5 min', now()+interval '2 hours','published') returning *`);
+  await q(`insert into exam_questions (exam_id, question_id, position, marks) values ($1,$2,0,5),($1,$3,1,5)`, [rexam.id, qq.id, qn2.id]);
+  await q(`insert into exam_students (exam_id, student_id) values ($1,$2)`, [rexam.id, s2.id]);
+});
+await as(s2.id, async () => {
+  const [ra] = await q('select * from public.start_exam($1)', [rexam.id]);
+  ok(ra.questions[0].allow_run === false && ra.questions[1].allow_run === true, 'start_exam snapshot carries allow_run');
+});
+
+// --- lock_every_exit: every exit locks, lifelines still counted -------------------------
+let kexam, ka;
+await as(admin.id, async () => {
+  [kexam] = await q(`insert into exams (title, language, duration_minutes, start_at, end_at, status, warning_threshold, lock_every_exit)
+                    values ('LockEvery','c',60, now()-interval '5 min', now()+interval '2 hours','published', 3, true) returning *`);
+  await q(`insert into exam_questions (exam_id, question_id, marks) values ($1,$2,5)`, [kexam.id, qn2.id]);
+  await q(`insert into exam_students (exam_id, student_id) values ($1,$2)`, [kexam.id, s2.id]);
+});
+const kev = async (t) => (await q(`select public.log_event($1, $2, '{}') r`, [kexam.id, t]))[0].r;
+await as(s2.id, async () => {
+  [ka] = await q('select * from public.start_exam($1)', [kexam.id]);
+  await kev('fullscreen_entered');
+  const k1 = await kev('fullscreen_exited');
+  ok(k1.warning_count === 1 && k1.warning_limit === 3 && k1.locked === true, 'lock_every_exit: first exit locks (1 of 3 used)');
+});
+ok((await q(`select details from activity_events where attempt_id=$1 and event_type='exam_locked'`, [ka.id]))[0]?.details.lock_every_exit === true,
+  'lock_every_exit: lock event tells the monitor');
+await as(admin.id, async () => { await q('select * from public.admin_unlock_attempt($1)', [ka.id]); });
+await q(`update exam_attempts set last_warning_at = now() - interval '10 seconds' where id = $1`, [ka.id]);
+await as(s2.id, async () => {
+  await kev('fullscreen_entered');
+  const k2 = await kev('fullscreen_exited');
+  ok(k2.warning_count === 2 && k2.locked === true, 'lock_every_exit: second exit after unlock locks again');
+});
+await as(admin.id, async () => {
+  await q('update exams set lock_every_exit = false where id = $1', [kexam.id]);
+  await q('select * from public.admin_unlock_attempt($1)', [ka.id]);
+});
+await q(`update exam_attempts set last_warning_at = now() - interval '10 seconds' where id = $1`, [ka.id]);
+await as(s2.id, async () => {
+  await kev('fullscreen_entered');
+  const k3 = await kev('fullscreen_exited');
+  ok(k3.warning_count === 3 && k3.locked === true, 'lock_every_exit off: lock at the last lifeline as before');
+});
+
 // deactivated student
 await q(`update profiles set is_active=false where id=$1`, [s1.id]);
 await as(s1.id, async () => {

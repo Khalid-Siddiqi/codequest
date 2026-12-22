@@ -26,6 +26,7 @@ const EMPTY: Form = {
   memory_limit_kb: 131072,
   sample_input: '',
   sample_output: '',
+  allow_run: true,
 };
 
 export default function QuestionEditor() {
@@ -194,7 +195,18 @@ export default function QuestionEditor() {
             onChange={(e) => set('memory_limit_kb', Math.round(Number(e.target.value) * 1024))}
           />
         </Field>
-        <div />
+        <label className="flex items-start gap-2 self-end pb-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-navy-700"
+            checked={form.allow_run !== false}
+            onChange={(e) => set('allow_run', e.target.checked)}
+          />
+          <span>
+            Students may run code
+            <span className="block text-xs text-slate-500">Turn off for written answers (predict the output, fix the code, MCQs).</span>
+          </span>
+        </label>
         <Field label="Sample input (shown to students, optional)" className="md:col-span-2">
           <Textarea rows={3} className="font-mono" value={form.sample_input} onChange={(e) => set('sample_input', e.target.value)} />
         </Field>

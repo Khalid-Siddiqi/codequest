@@ -13,6 +13,12 @@
 #   6. tells the Supabase server to send all student code to this PC
 #
 # Requirements: Docker Desktop, Node.js, and `npx supabase login` done once in the project folder.
+#
+# At the end it opens the tunnel watchdog (tunnel-watchdog.ps1) in its own window,
+# which reconnects automatically if Cloudflare drops the free tunnel.
+# Use -NoWatchdog to skip that.
+
+param([switch]$NoWatchdog)
 
 $ErrorActionPreference = 'Continue'
 # Windows PowerShell 5.1 does not use TLS 1.2 by default; Cloudflare requires it.
@@ -114,6 +120,8 @@ $setOk = $LASTEXITCODE -eq 0
 Pop-Location
 if (-not $setOk) { Fail "Could not update the Supabase settings. If it mentions login, run 'npx supabase login' in the project folder first.`n$out" }
 Say '[6/6] The website now sends student code to this PC.' Green
+# The watchdog reads this to know which address the website uses.
+Set-Content -Path (Join-Path $PistonDir '.tunnel-url') -Value $url -Encoding ascii
 
 Say ''
 Say '=== READY ===' Cyan
@@ -121,3 +129,9 @@ Say 'Check: open the admin panel -> Settings -> Compiler connection check -> Tes
 Say 'During the exam keep this PC switched on, plugged in, awake, online, and Docker Desktop running.' Yellow
 Say 'If the PC restarts or Docker restarts, run this script again (it takes about a minute).' Yellow
 Say 'After the exams you can run stop-exam-runner.ps1.'
+
+if (-not $NoWatchdog) {
+  Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PistonDir 'tunnel-watchdog.ps1')`""
+  Say ''
+  Say 'Opened the TUNNEL WATCHDOG window: keep it open during the exam. It reconnects compiling by itself if the tunnel drops.' Cyan
+}

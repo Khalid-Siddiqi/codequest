@@ -10,6 +10,19 @@ $ErrorActionPreference = 'Continue'
 $PistonDir = $PSScriptRoot
 $ProjectDir = Split-Path $PistonDir -Parent
 
+# Stop the tunnel watchdog first, or it would bring the tunnel back.
+$pidFile = Join-Path $PistonDir '.watchdog.pid'
+if (Test-Path $pidFile) {
+  $wp = (Get-Content $pidFile -Raw).Trim()
+  $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$wp" -ErrorAction SilentlyContinue
+  if ($proc -and $proc.CommandLine -like '*tunnel-watchdog*') {
+    Stop-Process -Id $wp -Force -ErrorAction SilentlyContinue
+    Write-Host 'Tunnel watchdog stopped.' -ForegroundColor Green
+  }
+  Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
+}
+Remove-Item (Join-Path $PistonDir '.tunnel-url') -Force -ErrorAction SilentlyContinue
+
 Push-Location $PistonDir
 docker compose --profile exam stop tunnel gate 2>&1 | Out-Null
 Pop-Location

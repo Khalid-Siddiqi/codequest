@@ -35,6 +35,8 @@ export interface Question {
   memory_limit_kb: number;
   sample_input: string;
   sample_output: string;
+  /** false: Run is turned off (predict-the-output / fix-the-code questions). */
+  allow_run?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -59,6 +61,8 @@ export interface Exam {
   end_at: string;
   status: ExamStatus;
   warning_threshold: number;
+  /** Every exit (leaving fullscreen, switching tab/app) locks the attempt until the invigilator unlocks it. */
+  lock_every_exit?: boolean;
   /** Students wait on the start page until the invigilator admits them. */
   require_admission: boolean;
   created_at: string;
@@ -85,6 +89,8 @@ export interface SnapshotQuestion {
   sample_output: string;
   time_limit_seconds: number;
   memory_limit_kb: number;
+  /** false: Run is turned off for this question. */
+  allow_run?: boolean;
 }
 
 export interface Attempt {
