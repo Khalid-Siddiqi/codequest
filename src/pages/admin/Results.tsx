@@ -481,7 +481,7 @@ function ReviewAttempt({ student, attempt, onClose, onSaved }: { student: Studen
                   <option value="">Latest saved code ({sub ? fmtTime(sub.saved_at) : '—'})</option>
                   {(history ?? []).map((h) => (
                     <option key={h.id} value={h.id}>
-                      {fmtTime(h.created_at)} — {h.kind}
+                      {fmtTime(h.created_at)} — {h.kind === 'late_submit' ? 'LATE (after time was up, not counted)' : h.kind}
                     </option>
                   ))}
                 </Select>
@@ -489,6 +489,12 @@ function ReviewAttempt({ student, attempt, onClose, onSaved }: { student: Studen
                   {history ? `${history.length} saved version(s)` : ''} · compiled {sub?.compile_count ?? 0} time(s)
                 </span>
               </div>
+              {history?.some((h) => h.kind === 'late_submit') && (
+                <Alert kind="warning">
+                  This answer was also submitted <b>after the time was up</b> (for example, the student's computer was offline at the end).
+                  The late version is kept in the list above but is <b>not</b> the marked answer. Look at it and enter a manual mark if you accept it.
+                </Alert>
+              )}
               <div className="h-80 overflow-hidden rounded-md border border-slate-300">
                 <CodeEditor value={code} language={attempt.language} readOnly path={`review-${attempt.id}-${q.id}-${version?.id ?? 'latest'}`} fontSize={13} />
               </div>

@@ -166,7 +166,8 @@ export interface SubmissionVersion {
   id: number;
   submission_id: string;
   source_code: string;
-  kind: 'autosave' | 'manual' | 'navigate' | 'compile' | 'submit';
+  /** late_submit: arrived after the time (+90 s grace) was over, e.g. offline at the end. Kept but not counted. */
+  kind: 'autosave' | 'manual' | 'navigate' | 'compile' | 'submit' | 'late_submit';
   created_at: string;
 }
 
