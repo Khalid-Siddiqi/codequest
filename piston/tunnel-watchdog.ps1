@@ -51,8 +51,9 @@ if (-not $token) { Log 'No gate password (piston\.env). Run start-exam-runner.ps
 $refFile = Join-Path $ProjectDir 'supabase\.temp\project-ref'
 if (-not (Test-Path $refFile)) { Log 'This folder is not linked to Supabase (supabase\.temp\project-ref missing).' Red; Start-Sleep -Seconds 30; exit 1 }
 $ref = (Get-Content $refFile -Raw).Trim()
-$exe = Find-Cloudflared
-if (-not $exe) { Log 'cloudflared is not installed: run  winget install Cloudflare.cloudflared' Red; Start-Sleep -Seconds 30; exit 1 }
+if ((Get-TunnelMode) -eq 'quick' -and -not (Find-Cloudflared)) {
+  Log 'No tunnel program: install Tailscale (winget install Tailscale.Tailscale) and sign in.' Red; Start-Sleep -Seconds 30; exit 1
+}
 
 function Test-Docker { $null = docker info --format '{{.ServerVersion}}' 2>$null; return $LASTEXITCODE -eq 0 }
 
@@ -88,14 +89,14 @@ function Start-Containers {
 $script:pending = $null
 function Repair-Tunnel($oldUrl) {
   Log 'Starting a new tunnel...' Yellow
-  Start-HostTunnel $exe
-  $new = Wait-TunnelUrl $oldUrl 60
-  if (-not $new) { Log 'The tunnel did not get an address (internet down? see piston\cloudflared.log).' Red; return $false }
+  $new = Start-PublicTunnel $oldUrl
+  if (-not $new) { Log "The tunnel did not start ($(Get-TunnelMode)); internet down? Is Tailscale signed in?" Red; return $false }
   $works = $false
   for ($i = 0; $i -lt 20 -and -not $works; $i++) {
     if (Test-Tunnel $new $token) { $works = $true } else { Start-Sleep -Seconds 3 }
   }
   if (-not $works) { Log "New address $new does not answer." Red; return $false }
+  if ($new -eq (Read-CurrentUrl)) { Log "Compiling restored (same address: $new)" Green; return $true }
   if (-not (Test-Refuses $new)) { Log 'Could not confirm that the gate refuses requests without the password: NOT using this tunnel. Check piston\gate.' Red; Alarm; return $false }
   if (Set-SupabaseUrl $new) {
     Log "Compiling restored. New address: $new" Green
@@ -138,7 +139,7 @@ while ($true) {
     if ((Test-Tunnel $script:pending $token) -and (Set-SupabaseUrl $script:pending)) {
       Log "Compiling restored. New address: $($script:pending)" Green
       $script:pending = $null; $fails = 0
-    } elseif (-not (Get-HostTunnelProcess)) {
+    } elseif (-not (Test-PublicTunnelRunning)) {
       $script:pending = $null   # that tunnel is gone; make a new one below
     }
     Start-Sleep -Seconds $IntervalSeconds
@@ -147,13 +148,13 @@ while ($true) {
 
   # 3. The public tunnel.
   $current = Read-CurrentUrl
-  if (-not (Get-HostTunnelProcess)) {
-    Log 'cloudflared is not running: students cannot run code. Repairing...' Red
+  if (-not (Test-PublicTunnelRunning)) {
+    Log 'The tunnel is not running: students cannot run code. Repairing...' Red
     Alarm
     if (-not (Repair-Tunnel $current)) { Start-Sleep -Seconds 10 } else { $fails = 0 }
     continue
   }
-  $live = Get-TunnelUrl
+  $live = Get-PublicUrl
   if ($live -and $live -ne $current -and (Test-Tunnel $live $token) -and (Test-Refuses $live)) {
     # No record yet, or cloudflared got a different address: point the website at it.
     Log "Tunnel address in use: $live (updating the website)" Yellow

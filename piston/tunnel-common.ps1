@@ -8,6 +8,13 @@
 #
 # cloudflared forwards https://<random>.trycloudflare.com to the password gate
 # (Docker container piston_gate, published on 127.0.0.1:8080 only).
+#
+# PREFERRED since 2026-12-22: Tailscale Funnel. The free quick tunnel failed several
+# times that day (dropped, and later Cloudflare stopped activating new addresses).
+# Funnel gives this PC a PERMANENT address (https://<pc>.<tailnet>.ts.net) for the
+# same gate. When Tailscale is installed and signed in, the scripts use Funnel;
+# otherwise they fall back to the quick tunnel. See the "Public tunnel" functions
+# at the end of this file.
 
 $TunnelMetrics = '127.0.0.1:20241'           # cloudflared answers /quicktunnel here
 $TunnelLog = Join-Path $PistonDir 'cloudflared.log'
@@ -87,6 +94,14 @@ function Get-TryCfNameServers {
 $script:GoodEdgeIps = @()
 function Get-PublicStatus($url, $token) {
   $hostName = ([uri]$url).Host
+  if ($hostName -like '*.ts.net') {
+    # Tailscale Funnel: a permanent name, so the normal DNS lookup is fine.
+    $curlArgs = @('-s', '-o', 'NUL', '-w', '%{http_code}', '-m', '10')
+    if ($token) { $curlArgs += @('-H', "X-Exam-Token: $token") }
+    $code = (& curl.exe @curlArgs "$url/api/v2/runtimes" 2>$null | Out-String).Trim()
+    if (-not $code) { $code = '000' }
+    return $code
+  }
   $ips = @()
   foreach ($server in @(Get-TryCfNameServers) + @('1.1.1.1', '8.8.8.8')) {
     if (-not $server -or $ips.Count) { continue }
@@ -129,4 +144,90 @@ function Test-Gate($token) {
     $null = Invoke-RestMethod -Uri "$GateLocal/api/v2/runtimes" -Headers @{ 'X-Exam-Token' = $token } -TimeoutSec 8
     return $true
   } catch { return $false }
+}
+
+# ---------------------------------------------------------------------------
+# Public tunnel: Tailscale Funnel when available, else the Cloudflare quick tunnel.
+# ---------------------------------------------------------------------------
+function Find-Tailscale {
+  $c = Get-Command tailscale -ErrorAction SilentlyContinue
+  if ($c) { return $c.Source }
+  foreach ($p in @((Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Tailscale\tailscale.exe'))) {
+    if ($p -and (Test-Path $p)) { return $p }
+  }
+  return $null
+}
+
+# Tailscale status as an object, or $null (not installed / not running / not signed in).
+function Get-TailscaleState {
+  $ts = Find-Tailscale
+  if (-not $ts) { return $null }
+  try {
+    $st = (& $ts status --json 2>$null | Out-String) | ConvertFrom-Json
+    if ($st.BackendState -ne 'Running' -or -not $st.Self.DNSName) { return $null }
+    return $st
+  } catch { return $null }
+}
+
+# 'funnel' or 'quick'
+function Get-TunnelMode { if (Get-TailscaleState) { return 'funnel' } else { return 'quick' } }
+
+function Get-FunnelUrl {
+  $st = Get-TailscaleState
+  if (-not $st) { return $null }
+  return 'https://' + ($st.Self.DNSName.TrimEnd('.'))
+}
+
+# Is Funnel serving the gate right now (configured on port 443 -> 127.0.0.1:8080)?
+function Test-FunnelOn {
+  $ts = Find-Tailscale
+  if (-not $ts) { return $false }
+  $out = (& $ts funnel status 2>$null | Out-String)
+  return ($out -match '127\.0\.0\.1:8080' -and $out -match '(?i)funnel on')
+}
+
+# Starts (or restarts) the public tunnel. Returns its URL or $null.
+# Funnel: the URL never changes. Quick tunnel: a new random URL each time.
+function Start-PublicTunnel($oldUrl) {
+  if ((Get-TunnelMode) -eq 'funnel') {
+    Stop-HostTunnel   # a quick tunnel is not needed any more
+    if (Test-FunnelOn) { return Get-FunnelUrl }
+    # 'funnel --bg' can wait forever for a browser click (first use: Funnel not yet
+    # enabled for the tailnet), so it runs hidden and is stopped after 25 s.
+    $ts = Find-Tailscale
+    $outFile = Join-Path $env:TEMP 'codequest-funnel.out'
+    $errFile = Join-Path $env:TEMP 'codequest-funnel.err'
+    $p = Start-Process -FilePath $ts -ArgumentList @('funnel', '--bg', '8080') -WindowStyle Hidden -PassThru `
+           -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    for ($i = 0; $i -lt 25 -and -not (Test-FunnelOn); $i++) { Start-Sleep -Seconds 1 }
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    if (Test-FunnelOn) { return Get-FunnelUrl }
+    $msg = (Get-Content $outFile, $errFile -Raw -ErrorAction SilentlyContinue) -join "`n"
+    $link = [regex]::Match($msg, 'https://login\.tailscale\.com/\S+').Value
+    if ($link) { Write-Host "Funnel must be enabled once: open $link and click Enable, then run this again." -ForegroundColor Yellow }
+    elseif ($msg.Trim()) { Write-Host "tailscale funnel said: $($msg.Trim())" -ForegroundColor Yellow }
+    return $null
+  }
+  $exe = Find-Cloudflared
+  if (-not $exe) { return $null }
+  Start-HostTunnel $exe
+  return Wait-TunnelUrl $oldUrl 90
+}
+
+# The public URL in use right now, or $null.
+function Get-PublicUrl {
+  if ((Get-TunnelMode) -eq 'funnel') { if (Test-FunnelOn) { return Get-FunnelUrl } else { return $null } }
+  return Get-TunnelUrl
+}
+
+# Is the tunnel program running at all?
+function Test-PublicTunnelRunning {
+  if ((Get-TunnelMode) -eq 'funnel') { return Test-FunnelOn }
+  return @(Get-HostTunnelProcess).Count -gt 0
+}
+
+function Stop-PublicTunnel {
+  $ts = Find-Tailscale
+  if ($ts) { & $ts funnel reset 2>&1 | Out-Null }
+  Stop-HostTunnel
 }

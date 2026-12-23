@@ -24,7 +24,7 @@ if (Test-Path $pidFile) {
 }
 Remove-Item (Join-Path $PistonDir '.tunnel-url') -Force -ErrorAction SilentlyContinue
 
-Stop-HostTunnel
+Stop-PublicTunnel   # Tailscale Funnel off and/or quick tunnel stopped
 Push-Location $PistonDir
 docker compose --profile exam stop gate 2>&1 | Out-Null
 Pop-Location

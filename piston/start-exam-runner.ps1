@@ -8,12 +8,14 @@
 #   1. checks that Docker Desktop is running
 #   2. creates the gate password once (piston\.env, never leaves this PC except to Supabase)
 #   3. starts Piston + password gate (Docker) and the free Cloudflare tunnel
-#      (cloudflared.exe on Windows, outside Docker; see tunnel-common.ps1)
+#      (Tailscale Funnel if Tailscale is signed in: a permanent address;
+#      otherwise cloudflared.exe on Windows; see tunnel-common.ps1)
 #   4. installs C/C++ and Python into Piston if they are missing (first run only)
 #   5. tests the public tunnel address (with and without the password)
 #   6. tells the Supabase server to send all student code to this PC
 #
-# Requirements: Docker Desktop, Node.js, cloudflared (winget install Cloudflare.cloudflared),
+# Requirements: Docker Desktop, Node.js, Tailscale signed in (winget install Tailscale.Tailscale)
+# or cloudflared (winget install Cloudflare.cloudflared),
 # and `npx supabase login` done once in the project folder.
 #
 # At the end it opens the tunnel watchdog (tunnel-watchdog.ps1) in its own window,
@@ -60,8 +62,10 @@ if (-not $token) {
 }
 
 # 3. Containers --------------------------------------------------------------
-$cloudflared = Find-Cloudflared
-if (-not $cloudflared) { Fail 'cloudflared is not installed. In PowerShell run:  winget install Cloudflare.cloudflared   then run this again.' }
+$mode = Get-TunnelMode
+if ($mode -eq 'quick' -and -not (Find-Cloudflared)) {
+  Fail 'No tunnel program. Install Tailscale (winget install Tailscale.Tailscale) and sign in, then run this again.'
+}
 Push-Location $PistonDir
 # The old tunnel container (cloudflared inside Docker) is no longer used.
 docker rm -f piston_tunnel 2>&1 | Out-Null
@@ -98,9 +102,12 @@ $gateOk = $false
 for ($i = 0; $i -lt 20 -and -not $gateOk; $i++) { if (Test-Gate $token) { $gateOk = $true } else { Start-Sleep -Seconds 2 } }
 if (-not $gateOk) { Fail 'The password gate does not answer on this PC (container piston_gate). Check Docker Desktop.' }
 # Always start a fresh tunnel: an old quick tunnel may already be dead.
-Start-HostTunnel $cloudflared
-$url = Wait-TunnelUrl $null 90
-if (-not $url) { Fail "The Cloudflare tunnel did not start. Check the internet connection and see piston\cloudflared.log." }
+$url = Start-PublicTunnel $null
+if (-not $url) {
+  if ($mode -eq 'funnel') { Fail 'Tailscale Funnel did not start. Run:  tailscale funnel --bg 8080   and follow the link it prints to enable Funnel.' }
+  Fail "The Cloudflare tunnel did not start. Check the internet connection and see piston\cloudflared.log."
+}
+Say "      Tunnel: $(if ($mode -eq 'funnel') { 'Tailscale Funnel (permanent address)' } else { 'Cloudflare quick tunnel (temporary address)' })" Gray
 
 $through = $false
 for ($i = 0; $i -lt 30 -and -not $through; $i++) {
