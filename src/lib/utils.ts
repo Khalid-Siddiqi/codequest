@@ -167,3 +167,17 @@ export function parseCsvLine(line: string): string[] {
   out.push(cur.trim());
   return out;
 }
+
+/** Question tab label: the title's own number ("Q0 — Blur" -> "Q0"), else Q1, Q2, ... */
+const Q_PREFIX = /^(Q\d+[a-z]?(?:\([a-z]\))?)(?=\s*[—–\-.:])/i;
+export const questionLabel = (title: string, index: number) => title.match(Q_PREFIX)?.[1] ?? `Q${index + 1}`;
+/** Question heading: the title as is when it already carries its number, else "Q1. Title". */
+export const questionHeading = (title: string, index: number) => (Q_PREFIX.test(title) ? title : `Q${index + 1}. ${title}`);
+
+/** C or C++ from the code itself (starter code, or an answer that was never run). */
+export function guessCLanguage<T extends string>(code: string | null | undefined, fallback: T): 'c' | 'cpp' | T {
+  const s = code ?? '';
+  if (/#include\s*<(iostream|iomanip|string|cstring|cctype|cmath|cstdio|cstdlib|vector|fstream|sstream)>|using\s+namespace\s+std|\b(cout|cin)\s*(<<|>>)/.test(s)) return 'cpp';
+  if (/#include\s*<(stdio|string|stdlib|ctype|math)\.h>/.test(s)) return 'c';
+  return fallback;
+}

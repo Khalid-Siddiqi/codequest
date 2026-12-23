@@ -24,7 +24,9 @@ export async function listResources(examId: string): Promise<ResourceFile[]> {
 }
 
 /** "03_Inheritance_notes.pdf" -> "03 Inheritance notes" */
-export const pdfLabel = (name: string) => name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ');
+// "00_Question_Paper.pdf" -> "Question Paper": a leading number only sets the order; "Cpp" reads as C++.
+export const pdfLabel = (name: string) =>
+  name.replace(/\.pdf$/i, '').replace(/^\d+_/, '').replace(/[_]+/g, ' ').replace(/\bCpp\b/g, 'C++');
 
 /** The exam's PDFs while `enabled`; retried quietly, since they are optional. */
 export function useExamResources(examId: string | undefined, enabled: boolean) {

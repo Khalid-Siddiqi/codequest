@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { callFunction, errorMessage, supabase } from '../../lib/supabase';
 import type { Attempt, Exam, Language, RunResult, Submission } from '../../lib/types';
-import { LANGUAGE_LABEL, applyServerTime, cx, fmtDateTime, fmtDuration, fmtMarks, fmtTime, serverNow, syncServerClock } from '../../lib/utils';
+import { LANGUAGE_LABEL, applyServerTime, guessCLanguage, questionHeading, questionLabel, cx, fmtDateTime, fmtDuration, fmtMarks, fmtTime, serverNow, syncServerClock } from '../../lib/utils';
 import { enterFullscreen, fullscreenSupported, useExamMonitor } from '../../hooks/useExamMonitor';
 import { usePanelSize } from '../../hooks/usePanelSize';
 import CodeEditor, { type EditorInstance } from '../../components/CodeEditor';
@@ -11,6 +11,7 @@ import OutputPanel from '../../components/OutputPanel';
 import { Alert, Button, Loading, Modal, Spinner } from '../../components/ui';
 import { Emblem, Logo } from '../../components/Logo';
 import ReferencePdfs, { useExamResources } from '../../components/ReferencePdfs';
+import QuestionText from '../../components/QuestionText';
 
 type Phase = 'loading' | 'intro' | 'resume' | 'running' | 'submitted' | 'error';
 type Conn = 'online' | 'saving' | 'offline';
@@ -194,7 +195,10 @@ export default function ExamRoom() {
       }
       res[qq.id] = s?.last_compile ?? null;
       input[qq.id] = s?.last_compile?.stdin ?? qq.sample_input ?? '';
-      picked[qq.id] = savedLangs[qq.id] ?? s?.language ?? a.language;
+      // Picked on this computer > the compiler of the last Run > what the starter code is written in.
+      picked[qq.id] =
+        savedLangs[qq.id] ??
+        (a.language === 'python' ? a.language : s?.compile_count ? s.language : guessCLanguage(qq.starter_code, a.language));
     }
     codesRef.current = next;
     setCodes(next);
@@ -618,7 +622,7 @@ export default function ExamRoom() {
         <p className="mt-1 text-sm text-slate-600">
           {exam?.course} · {exam && LANGUAGE_LABEL[exam.language]} · {exam?.duration_minutes} minutes
         </p>
-        {exam?.description && <p className="prose-question mt-4">{exam.description}</p>}
+        {exam?.description && <QuestionText text={exam.description} className="mt-4" />}
 
         <div className="mt-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <div className="font-semibold">Before you start</div>
@@ -801,7 +805,7 @@ export default function ExamRoom() {
                 )}
                 title={`${x.title} (${fmtMarks(x.marks)} marks)`}
               >
-                Q{i + 1}
+                {questionLabel(x.title, i)}
                 {dirtyRef.current.has(x.id) && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-amber-400" title="Unsaved changes" />}
               </button>
             ))}
@@ -809,12 +813,10 @@ export default function ExamRoom() {
           {q && (
             <div className="flex-1 overflow-y-auto p-4">
               <div className="flex items-start justify-between gap-2">
-                <h2 className="text-base font-semibold">
-                  Q{current + 1}. {q.title}
-                </h2>
+                <h2 className="text-base font-semibold">{questionHeading(q.title, current)}</h2>
                 <span className="shrink-0 rounded bg-navy-100 px-2 py-0.5 text-xs font-semibold text-navy-800">{fmtMarks(q.marks)} marks</span>
               </div>
-              <p className="prose-question mt-3">{q.description}</p>
+              <QuestionText text={q.description} className="mt-3" />
               {q.instructions && (
                 <div className="mt-4 rounded-md border border-brand-200 bg-brand-50 p-3">
                   <div className="text-xs font-semibold uppercase tracking-wide text-brand-800">Instructions</div>

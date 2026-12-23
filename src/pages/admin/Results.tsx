@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { callFunction, errorMessage, supabase } from '../../lib/supabase';
 import type { Attempt, Exam, Profile, Submission, SubmissionVersion } from '../../lib/types';
-import { LANGUAGE_LABEL, LIVE_STATUS_LABEL, cx, downloadFile, fmtDateTime, fmtMarks, fmtTime, liveStatus, toCsv } from '../../lib/utils';
+import { LANGUAGE_LABEL, LIVE_STATUS_LABEL, cx, guessCLanguage, downloadFile, fmtDateTime, fmtMarks, fmtTime, liveStatus, toCsv } from '../../lib/utils';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, PageHeader, Select, Td, Textarea, Th } from '../../components/ui';
 import CodeEditor from '../../components/CodeEditor';
 import OutputPanel from '../../components/OutputPanel';
@@ -120,7 +120,7 @@ export default function Results() {
   async function exportCode() {
     if (!exam) return;
     setZipping(true);
-    const { data, error } = await supabase.from('submissions').select('student_id, question_id, source_code, saved_at, language').eq('exam_id', exam.id);
+    const { data, error } = await supabase.from('submissions').select('student_id, question_id, source_code, saved_at, language, compile_count').eq('exam_id', exam.id);
     setZipping(false);
     if (error) return setError(errorMessage(error));
     const code = new Map((data ?? []).map((r) => [`${r.student_id}:${r.question_id}`, r]));
@@ -135,7 +135,7 @@ export default function Results() {
         const sub = code.get(`${s.id}:${q.id}`);
         if (!sub) return;
         // C/C++ exams: the student picks gcc or g++ per question (the last Run's choice is stored).
-        const lang = sub.language ?? a.language;
+        const lang = a.language === 'python' ? a.language : sub.compile_count ? sub.language ?? a.language : guessCLanguage(sub.source_code, a.language);
         const ext = lang === 'python' ? 'py' : lang;
         const header = [
           `${rem} ${exam.title}`,
