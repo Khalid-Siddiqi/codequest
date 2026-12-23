@@ -1,6 +1,7 @@
 // POST /functions/v1/compile
-// Student:  { attempt_id, question_id, source_code, stdin? }
+// Student:  { attempt_id, question_id, source_code, stdin?, language? }
 //   -> compiles with the attempt's language/standard and the question's limits,
+//      or, in a C or C++ exam, with the language the student picked ('c' = gcc, 'cpp' = g++),
 //      stores the result on the submission and logs a "code_compiled" event.
 // Admin:    { language: 'c'|'cpp'|'python', source_code, stdin?, question_id? }
 //   -> test runs from the Question Bank (nothing is stored).
@@ -66,9 +67,20 @@ serve(async (req, body) => {
     throw new HttpError(429, 'Please wait a few seconds between runs.');
   }
 
+  // C and C++ exams: the student may pick gcc (C) or g++ (C++) per question.
+  let language = attempt.language as Language;
+  let standard = attempt.compiler_standard as string;
+  const picked = body.language as string | undefined;
+  if (picked && picked !== language) {
+    if (!['c', 'cpp'].includes(picked) || !['c', 'cpp'].includes(language)) throw new HttpError(400, 'This language is not allowed in this examination.');
+    const { data: settings } = await db.from('app_settings').select('c_standard, cpp_standard').eq('id', 1).single();
+    language = picked as Language;
+    standard = language === 'c' ? settings?.c_standard ?? 'c11' : settings?.cpp_standard ?? 'c++17';
+  }
+
   const result = await runCode({
-    language: attempt.language as Language,
-    standard: attempt.compiler_standard,
+    language,
+    standard,
     source,
     stdin,
     timeLimitSeconds: Number(question.time_limit_seconds) || 2,
@@ -79,7 +91,7 @@ serve(async (req, body) => {
   if (sub) {
     await db
       .from('submissions')
-      .update({ last_compile: { ...result, stdin }, compile_count: (sub.compile_count ?? 0) + 1 })
+      .update({ last_compile: { ...result, stdin }, compile_count: (sub.compile_count ?? 0) + 1, language })
       .eq('id', sub.id);
   }
   await db.from('activity_events').insert({
@@ -89,7 +101,7 @@ serve(async (req, body) => {
     student_no: caller.student_no ?? '',
     student_name: caller.full_name,
     event_type: 'code_compiled',
-    details: { question_id: questionId, question_title: question.title, status: result.status },
+    details: { question_id: questionId, question_title: question.title, status: result.status, language },
   });
   await db.from('exam_attempts').update({ last_activity_at: new Date().toISOString() }).eq('id', attempt.id);
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { callFunction, errorMessage, supabase } from '../../lib/supabase';
-import type { Attempt, Exam, RunResult, Submission } from '../../lib/types';
+import type { Attempt, Exam, Language, RunResult, Submission } from '../../lib/types';
 import { LANGUAGE_LABEL, applyServerTime, cx, fmtDateTime, fmtDuration, fmtMarks, fmtTime, serverNow, syncServerClock } from '../../lib/utils';
 import { enterFullscreen, fullscreenSupported, useExamMonitor } from '../../hooks/useExamMonitor';
 import { usePanelSize } from '../../hooks/usePanelSize';
@@ -10,6 +10,7 @@ import CodeEditor, { type EditorInstance } from '../../components/CodeEditor';
 import OutputPanel from '../../components/OutputPanel';
 import { Alert, Button, Loading, Modal, Spinner } from '../../components/ui';
 import { Emblem, Logo } from '../../components/Logo';
+import ReferencePdfs, { useExamResources } from '../../components/ReferencePdfs';
 
 type Phase = 'loading' | 'intro' | 'resume' | 'running' | 'submitted' | 'error';
 type Conn = 'online' | 'saving' | 'offline';
@@ -34,6 +35,14 @@ const BOTTOM_MAX = () => window.innerHeight - 48 - 40 - 120; // header, editor t
 const STDIN_W = () => 260;
 const STDIN_MAX = () => window.innerWidth * 0.5;
 
+const langKey = (attemptId: string) => `cq-lang-${attemptId}`;
+function readLangs(attemptId: string): Record<string, Language> {
+  try {
+    return JSON.parse(localStorage.getItem(langKey(attemptId)) ?? '{}') as Record<string, Language>;
+  } catch {
+    return {};
+  }
+}
 function readBackup(attemptId: string): Backup {
   try {
     return JSON.parse(localStorage.getItem(backupKey(attemptId)) ?? '{}') as Backup;
@@ -79,6 +88,8 @@ export default function ExamRoom() {
 
   // Compiler
   const [stdin, setStdin] = useState<Record<string, string>>({});
+  // C/C++ exams: compiler picked per question ('c' = gcc, 'cpp' = g++).
+  const [langs, setLangs] = useState<Record<string, Language>>({});
   const [results, setResults] = useState<Record<string, RunResult | null>>({});
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState('');
@@ -117,6 +128,10 @@ export default function ExamRoom() {
 
   const questions = useMemo(() => attempt?.questions ?? [], [attempt]);
   const q = questions[current];
+
+  // Reference PDFs (optional): shown in the left panel instead of the question.
+  const pdfs = useExamResources(examId, phase === 'running');
+  const [leftTab, setLeftTab] = useState<'question' | 'pdfs'>('question');
 
   // ------------------------------------------------------------------ load
   useEffect(() => {
@@ -164,6 +179,8 @@ export default function ExamRoom() {
     const next: Record<string, string> = {};
     const res: Record<string, RunResult | null> = {};
     const input: Record<string, string> = {};
+    const picked: Record<string, Language> = {};
+    const savedLangs = readLangs(a.id);
     dirtyRef.current = new Set();
     for (const qq of a.questions) {
       const s = (data as Submission[]).find((x) => x.question_id === qq.id);
@@ -177,11 +194,13 @@ export default function ExamRoom() {
       }
       res[qq.id] = s?.last_compile ?? null;
       input[qq.id] = s?.last_compile?.stdin ?? qq.sample_input ?? '';
+      picked[qq.id] = savedLangs[qq.id] ?? s?.language ?? a.language;
     }
     codesRef.current = next;
     setCodes(next);
     setResults(res);
     setStdin(input);
+    setLangs(picked);
     setDirtyTick((n) => n + 1);
   }
 
@@ -441,6 +460,7 @@ export default function ExamRoom() {
         question_id: q.id,
         source_code: codesRef.current[q.id] ?? '',
         stdin: stdin[q.id] ?? '',
+        language: qLang,
       });
       setResults((prev) => ({ ...prev, [q.id]: r }));
     } catch (e) {
@@ -536,8 +556,21 @@ export default function ExamRoom() {
 
   // ------------------------------------------------------------------ render helpers
   void dirtyTick;
-  const ext = attempt?.language === 'c' ? 'c' : attempt?.language === 'python' ? 'py' : 'cpp';
   const isPython = attempt?.language === 'python';
+  const qLang: Language = (q && langs[q.id]) || attempt?.language || 'cpp';
+  const ext = qLang === 'c' ? 'c' : qLang === 'python' ? 'py' : 'cpp';
+  function pickLang(l: Language) {
+    if (!q || !attempt || l === qLang) return;
+    setLangs((prev) => {
+      const next = { ...prev, [q.id]: l };
+      try {
+        localStorage.setItem(langKey(attempt.id), JSON.stringify(next));
+      } catch {
+        /* storage full or blocked: the choice still applies until reload */
+      }
+      return next;
+    });
+  }
   const lowTime = remaining < 5 * 60_000;
   const needsFullscreen = monitoring && fullscreenSupported() && !monitor.isFullscreen;
 
@@ -737,6 +770,26 @@ export default function ExamRoom() {
       <div className="flex min-h-0 flex-1">
         {/* Left panel: question */}
         <aside style={{ width: questionPanel.size }} className="flex shrink-0 flex-col bg-slate-50 text-slate-900">
+          {pdfs.length > 0 && (
+            <div className="flex border-b border-slate-200 bg-white text-sm font-medium">
+              {(['question', 'pdfs'] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setLeftTab(t)}
+                  className={cx(
+                    'flex-1 px-3 py-2',
+                    leftTab === t ? 'border-b-2 border-navy-700 text-navy-800' : 'text-slate-500 hover:bg-slate-100',
+                  )}
+                >
+                  {t === 'question' ? 'Question' : `Reference PDFs (${pdfs.length})`}
+                </button>
+              ))}
+            </div>
+          )}
+          {leftTab === 'pdfs' && pdfs.length > 0 ? (
+            <ReferencePdfs files={pdfs} />
+          ) : (
+          <>
           <nav className="flex flex-wrap gap-1.5 border-b border-slate-200 p-3">
             {questions.map((x, i) => (
               <button
@@ -797,15 +850,38 @@ export default function ExamRoom() {
               Next →
             </Button>
           </div>
+          </>
+          )}
         </aside>
         <DragHandle axis="x" label="Resize the question panel" {...questionPanel.handle} />
 
         {/* Main + bottom panels */}
         <section className="flex min-w-0 flex-1 flex-col">
           <div className="flex h-10 shrink-0 items-center gap-2 border-b border-slate-700 bg-slate-800 px-3">
-            <span className="text-xs text-slate-400">
-              {attempt && LANGUAGE_LABEL[attempt.language]} · main.{ext}
-            </span>
+            {isPython ? (
+              <span className="text-xs text-slate-400">
+                {attempt && LANGUAGE_LABEL[attempt.language]} · main.{ext}
+              </span>
+            ) : (
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <div className="flex overflow-hidden rounded border border-slate-600" role="group" aria-label="Compiler">
+                  {(['c', 'cpp'] as const).map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      onClick={() => pickLang(l)}
+                      disabled={running}
+                      aria-pressed={qLang === l}
+                      title={l === 'c' ? 'Compile this question as C with gcc' : 'Compile this question as C++ with g++'}
+                      className={`px-2 py-1 font-semibold ${qLang === l ? 'bg-brand-600 text-white' : 'text-slate-300 hover:bg-slate-700'}`}
+                    >
+                      {l === 'c' ? 'C (gcc)' : 'C++ (g++)'}
+                    </button>
+                  ))}
+                </div>
+                <span>main.{ext}</span>
+              </div>
+            )}
             <div className="ml-auto flex gap-2">
               <Button size="sm" variant="dark" onClick={() => setConfirmReset(true)}>
                 Reset to starter code
@@ -836,10 +912,10 @@ export default function ExamRoom() {
           <div className="min-h-0 flex-1">
             {q && (
               <CodeEditor
-                key={q.id}
+                key={`${q.id}-${ext}`}
                 path={`${attempt?.id}/q${current + 1}.${ext}`}
                 value={codes[q.id] ?? ''}
-                language={attempt!.language}
+                language={qLang}
                 onChange={onCodeChange}
                 onMount={(ed) => {
                   editorRef.current = ed;
@@ -866,7 +942,7 @@ export default function ExamRoom() {
                 ) : runError ? (
                   <div className="h-full bg-[#1b1f27] p-4 text-sm text-amber-300">{runError}</div>
                 ) : (
-                  <OutputPanel result={result ?? null} running={running} language={attempt?.language} />
+                  <OutputPanel result={result ?? null} running={running} language={qLang} />
                 )}
               </div>
             </div>

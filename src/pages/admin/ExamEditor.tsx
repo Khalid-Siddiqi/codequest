@@ -4,6 +4,7 @@ import { errorMessage, supabase } from '../../lib/supabase';
 import type { Exam, ExamStatus, Language, Profile, Question } from '../../lib/types';
 import { EXAM_STATUS_LABEL, LANGUAGE_LABEL, cx, fmtMarks, fromLocalInput, toLocalInput } from '../../lib/utils';
 import { Alert, Badge, Button, Card, Field, Input, Loading, PageHeader, Select, Textarea } from '../../components/ui';
+import ExamResourcesEditor from '../../components/ExamResourcesEditor';
 
 interface Picked {
   question_id: string;
@@ -381,6 +382,8 @@ export default function ExamEditor() {
           </div>
         </Card>
       </div>
+
+      {!isNew && examId && <ExamResourcesEditor examId={examId} />}
 
       <div className="mt-6 flex justify-end">
         <Button onClick={save} loading={saving}>

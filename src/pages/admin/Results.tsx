@@ -120,7 +120,7 @@ export default function Results() {
   async function exportCode() {
     if (!exam) return;
     setZipping(true);
-    const { data, error } = await supabase.from('submissions').select('student_id, question_id, source_code, saved_at').eq('exam_id', exam.id);
+    const { data, error } = await supabase.from('submissions').select('student_id, question_id, source_code, saved_at, language').eq('exam_id', exam.id);
     setZipping(false);
     if (error) return setError(errorMessage(error));
     const code = new Map((data ?? []).map((r) => [`${r.student_id}:${r.question_id}`, r]));
@@ -129,12 +129,14 @@ export default function Results() {
     for (const s of students) {
       const a = attempts[s.id];
       if (!a) continue; // never started: nothing to export
-      const ext = a.language === 'python' ? 'py' : a.language;
       const rem = a.language === 'python' ? '#' : '//';
       const folder = safe(`${s.student_no ?? ''}_${s.full_name}`);
       a.questions.forEach((q, i) => {
         const sub = code.get(`${s.id}:${q.id}`);
         if (!sub) return;
+        // C/C++ exams: the student picks gcc or g++ per question (the last Run's choice is stored).
+        const lang = sub.language ?? a.language;
+        const ext = lang === 'python' ? 'py' : lang;
         const header = [
           `${rem} ${exam.title}`,
           `${rem} Student: ${s.student_no ?? ''} - ${s.full_name}`,
@@ -487,6 +489,7 @@ function ReviewAttempt({ student, attempt, onClose, onSaved }: { student: Studen
                 </Select>
                 <span className="text-xs text-slate-500">
                   {history ? `${history.length} saved version(s)` : ''} · compiled {sub?.compile_count ?? 0} time(s)
+                  {sub?.language && sub.language !== 'python' ? ` · ${sub.language === 'c' ? 'C (gcc)' : 'C++ (g++)'}` : ''}
                 </span>
               </div>
               {history?.some((h) => h.kind === 'late_submit') && (
@@ -496,13 +499,13 @@ function ReviewAttempt({ student, attempt, onClose, onSaved }: { student: Studen
                 </Alert>
               )}
               <div className="h-80 overflow-hidden rounded-md border border-slate-300">
-                <CodeEditor value={code} language={attempt.language} readOnly path={`review-${attempt.id}-${q.id}-${version?.id ?? 'latest'}`} fontSize={13} />
+                <CodeEditor value={code} language={sub?.language ?? attempt.language} readOnly path={`review-${attempt.id}-${q.id}-${version?.id ?? 'latest'}`} fontSize={13} />
               </div>
               <div className="grid gap-4 md:grid-cols-2">
                 <div>
                   <div className="mb-1 text-sm font-medium text-slate-700">Last compiler output</div>
                   <div className="h-48 overflow-hidden rounded-md">
-                    <OutputPanel result={sub?.last_compile ?? null} language={attempt.language} placeholder="The student never compiled this answer." />
+                    <OutputPanel result={sub?.last_compile ?? null} language={sub?.language ?? attempt.language} placeholder="The student never compiled this answer." />
                   </div>
                 </div>
                 <div className="space-y-3">

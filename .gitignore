@@ -11,9 +11,12 @@ supabase/.branches
 .netlify
 piston/data
 
-# Student data, passwords and quiz files: never commit
+# Exam papers, student data, passwords, submissions: never commit (the repo is public).
+# Everything exam-related lives in Exams/. The old folder names stay blocked too.
+Exams/
 AIQuiz/
 oop-quiz/
+pspf_final/
 
 # ElevenLabs API key (never commit)
 11lab.txt

@@ -127,9 +127,31 @@ export function useExamMonitor(examId: string | undefined, enabled: boolean) {
         pendingAway.current = null;
       }
     };
-    const onBlur = () => {
+    const lostFocus = () => {
       if (!pendingAway.current) pendingAway.current = 'lost_focus';
       record('focus_lost');
+    };
+    // Clicking into a reference PDF (an iframe inside this page, marked
+    // data-exam-resource) also blurs the window, but the student is still in
+    // the exam. While the PDF has focus, check every second that the browser
+    // window itself still has focus, so switching to another program is caught.
+    const inResource = () => !!(document.activeElement as HTMLElement | null)?.dataset?.examResource;
+    let resourcePoll: ReturnType<typeof setInterval> | undefined;
+    const watchResource = () => {
+      clearInterval(resourcePoll);
+      resourcePoll = setInterval(() => {
+        if (!inResource()) return clearInterval(resourcePoll);
+        if (!document.hasFocus()) {
+          clearInterval(resourcePoll);
+          lostFocus();
+        }
+      }, 1000);
+    };
+    const onBlur = () => {
+      setTimeout(() => {
+        if (inResource() && document.hasFocus()) watchResource();
+        else lostFocus();
+      }, 0);
     };
     const onFocus = () => {
       record('focus_regained');
@@ -154,6 +176,7 @@ export function useExamMonitor(examId: string | undefined, enabled: boolean) {
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onOnline);
       clearInterval(retry);
+      clearInterval(resourcePoll);
     };
   }, [enabled, examId, record, flush]);
 
