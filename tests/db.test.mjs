@@ -161,6 +161,13 @@ await as(s2.id, async () => {
   const [s] = await q(`select (public.submit_exam($1, $2::jsonb)).*`, [a2.id, JSON.stringify([{ question_id: qn.id, source_code: 'too late' }])]);
   ok(s.status === 'submitted', 'late submit still closes attempt');
   ok((await q('select source_code from submissions where attempt_id=$1 and question_id=$2', [a2.id, qn.id]))[0].source_code !== 'too late', 'late submit does not overwrite code');
+  globalThis.lateAttemptId = a2.id;
+});
+await as(admin.id, async () => {
+  const late = await q(`select source_code from submission_history where attempt_id=$1 and kind='late_submit'`, [globalThis.lateAttemptId]);
+  ok(late.length === 1 && late[0].source_code === 'too late', 'late submit: the late code is kept in the history as late_submit');
+  const [ev] = await q(`select details from activity_events where attempt_id=$1 and event_type='answer_submitted'`, [globalThis.lateAttemptId]);
+  ok(ev?.details.late === true && ev?.details.late_answers_kept === 1, 'late submit: event says late, 1 answer kept');
 });
 
 // --- window checks / draft ----------------------------------------------------------
@@ -470,6 +477,25 @@ await as(s2.id, async () => {
   const k3 = await kev('fullscreen_exited');
   ok(k3.warning_count === 3 && k3.locked === true, 'lock_every_exit off: lock at the last lifeline as before');
 });
+
+// --- permanent tally of successful exam uses ---
+{
+  const uses = async () => (await q('select count(*)::int n from exam_use_log'))[0].n;
+  // Every attempt that was ever submitted (some were reopened later and are in progress again).
+  const everSubmitted = (await q(`select count(distinct attempt_id)::int n from activity_events where event_type='answer_submitted'`))[0].n;
+  const missing = (await q(`select count(*)::int n from exam_attempts a where a.status='submitted' and not exists (select 1 from exam_use_log l where l.attempt_id=a.id)`))[0].n;
+  const total = await uses();
+  ok(missing === 0 && total === everSubmitted && total > 0, `use tally: every submitted exam counted exactly once (${total}), a reopen + resubmit not twice`);
+  const [one] = await q(`select attempt_id from exam_use_log limit 1`);
+  await q('delete from exam_attempts where id = $1', [one.attempt_id]);
+  ok((await uses()) === total, 'use tally: deleting the attempt does not lower the count');
+  await as(s2.id, async () => {
+    ok((await q('select count(*)::int n from exam_use_log'))[0].n === 0, 'use tally: students cannot read it');
+  });
+  await as(admin.id, async () => {
+    ok((await q('select count(*)::int n from exam_use_log'))[0].n === total, 'use tally: admins can read it');
+  });
+}
 
 // deactivated student
 await q(`update profiles set is_active=false where id=$1`, [s1.id]);

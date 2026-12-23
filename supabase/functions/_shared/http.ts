@@ -51,17 +51,52 @@ export function callerSessionId(req: Request): string | null {
   }
 }
 
+/** User id of a token that PostgREST accepts (valid signature, not expired), else null. */
+async function verifyWithPostgrest(req: Request, token: string): Promise<string | null> {
+  const url = Deno.env.get('SUPABASE_URL');
+  const anon = req.headers.get('apikey') ?? Deno.env.get('SUPABASE_ANON_KEY');
+  if (!url || !anon) return null;
+  let sub: string | null = null;
+  try {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(part + '='.repeat((4 - (part.length % 4)) % 4)));
+    if (claims.role === 'authenticated' && typeof claims.sub === 'string') sub = claims.sub;
+  } catch {
+    return null;
+  }
+  if (!sub) return null;
+  try {
+    const r = await fetch(`${url}/rest/v1/profiles?select=id&id=eq.${encodeURIComponent(sub)}&limit=1`, {
+      headers: { apikey: anon, Authorization: `Bearer ${token}` },
+    });
+    await r.body?.cancel();
+    return r.ok ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Verifies the caller's Supabase access token and loads their profile. */
 export async function getCaller(req: Request, db: SupabaseClient): Promise<Caller> {
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   if (!token) throw new HttpError(401, 'Not signed in.');
   const { data, error } = await db.auth.getUser(token);
-  if (error || !data.user) throw new HttpError(401, 'Your session has expired. Please sign in again.');
+  let userId = data?.user?.id ?? null;
+  if (error || !userId) {
+    // The auth server refuses tokens whose login session was ended elsewhere
+    // (e.g. "Sign out" on another computer), although the token itself is still
+    // validly signed and unexpired, and saving (PostgREST) keeps accepting it.
+    // Fall back to the same check PostgREST makes: any request with this token
+    // succeeds only if its signature and expiry are valid; then its "sub" is genuine.
+    console.error('getUser refused the token:', error?.status, error?.message);
+    userId = await verifyWithPostgrest(req, token);
+    if (!userId) throw new HttpError(401, 'Your session has expired. Please sign in again.');
+  }
 
   const { data: profile, error: pErr } = await db
     .from('profiles')
     .select('id, role, student_no, full_name, is_active')
-    .eq('id', data.user.id)
+    .eq('id', userId)
     .single();
   if (pErr || !profile) throw new HttpError(403, 'No profile for this account.');
   if (!profile.is_active) throw new HttpError(403, 'This account is deactivated.');

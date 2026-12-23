@@ -17,17 +17,21 @@ interface Counts {
 export default function Overview() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [exams, setExams] = useState<Exam[]>([]);
+  const [uses, setUses] = useState<number | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     const load = async () => {
-      const [c, e] = await Promise.all([
+      const [c, e, done] = await Promise.all([
         supabase.rpc('admin_overview'),
         supabase.from('exams').select('*').neq('status', 'completed').order('start_at').limit(10),
+        // Permanent tally: one row per submitted exam, never lowered by deletions.
+        supabase.from('exam_use_log').select('attempt_id', { count: 'exact', head: true }),
       ]);
       if (c.error) setError(errorMessage(c.error));
       else setCounts(c.data as Counts);
       setExams((e.data as Exam[]) ?? []);
+      if (!done.error) setUses(done.count ?? 0);
     };
     load();
     const t = setInterval(load, 15000);
@@ -47,7 +51,7 @@ export default function Overview() {
             <Stat label="Examinations" value={counts.exams} />
             <Stat label="Active examinations" value={counts.active_exams} tone={counts.active_exams ? 'green' : undefined} />
             <Stat label="Students online now" value={counts.online_students} tone={counts.online_students ? 'green' : undefined} />
-            <Stat label="Submitted attempts" value={counts.submissions} />
+            <Stat label="Exams completed (all time)" value={uses ?? counts.submissions} />
           </div>
         )
       )}
