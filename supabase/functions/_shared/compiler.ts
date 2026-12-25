@@ -196,6 +196,8 @@ function cleanPistonText(s: string | undefined | null): string {
   return (s ?? '')
     .replace(/^\/piston\/packages\/\S+\/run: line \d+:.*(?:\n|$)/gm, '')
     .replace(/^Sandbox keeper received fatal signal \d+\s*$/gm, '')
+    // After a failed compile Piston's run script still tries to chmod the missing binary.
+    .replace(/^chmod: cannot access '[^']*': No such file or directory\s*$/gm, '')
     .replace(/(?:\/piston\/jobs\/[^\s"']*|\/box\/submission)\/(main\.\w+)/g, '$1')
     .replace(/\bmain\.c\.c\b/g, 'main.c')
     .replace(/\bmain\.cpp\.cpp\b/g, 'main.cpp')
